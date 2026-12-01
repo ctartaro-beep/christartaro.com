@@ -30,8 +30,10 @@
 // (?nosplash) and audio is blocked, a small "Tap for sound" pill appears;
 // that first tap only turns the sound on (it doesn't skip the photo).
 //
-// Controls: double-tap the top of the screen, or press "m", to turn music
-// on/off. ?music=off / ?music=on in the address overrides the saved choice.
+// Controls: double-tap the top of the screen, or press "m", to switch the
+// soundtrack: generative music -> Moon Phase Radio (a live ambient stream)
+// -> off. ?music=generative / radio / off in the address overrides the
+// saved choice.
 // ==========================================================================
 
 (function () {
@@ -534,27 +536,47 @@
   const CFG = window.CONFIG || {};
   const PREFIX = CFG.STORAGE_PREFIX || "";
   const PREF_KEY = PREFIX + "music";
+  const VOL = CFG.MUSIC_VOLUME !== undefined ? CFG.MUSIC_VOLUME : 0.5;
+  const RADIO_URL = CFG.RADIO_STREAM_URL || "https://cp12.serverse.com/proxy/moonphase/stream";
+  const RADIO_NAME = CFG.RADIO_NAME || "Moon Phase Radio";
+  const RADIO_VOL = CFG.RADIO_VOLUME !== undefined ? CFG.RADIO_VOLUME : 0.6;
 
+  // Soundtrack: "generative" (synthesized, steered by the photos), "radio"
+  // (the Moon Phase Radio stream), or "off". M / double-tap top cycles them.
+  const MODES = ["generative", "radio", "off"];
+  let mode = initialMode();
   let ctx = null;
   let engine = null;
-  let enabled = initialEnabled();
+  let radio = null;
+  let radioFade = null;
+  let radioRetry = null;
   let currentFile = null;
   let moodToken = 0;
   let swallowPointerUp = false;
   let pill = null;
   let pillTimer = null;
 
-  function initialEnabled() {
+  function initialMode() {
     const q = new URLSearchParams(window.location.search).get("music");
-    if (q === "on" || q === "off") return q === "on";
+    if (q === "on") return "generative";
+    if (MODES.includes(q)) return q;
     try {
       const v = localStorage.getItem(PREF_KEY);
-      if (v) return v === "on";
+      if (v === "on") return "generative"; // saved before the radio option existed
+      if (MODES.includes(v)) return v;
     } catch (e) {}
-    return CFG.MUSIC_ON_BY_DEFAULT !== false;
+    if (CFG.MUSIC_ON_BY_DEFAULT === false) return "off";
+    return MODES.includes(CFG.MUSIC_DEFAULT) ? CFG.MUSIC_DEFAULT : "generative";
   }
 
   function audioRunning() { return !!ctx && ctx.state === "running"; }
+  function radioPlaying() { return !!radio && !radio.paused; }
+  // Is the chosen soundtrack actually making sound (or allowed to)?
+  function soundRunning() {
+    if (mode === "generative") return audioRunning();
+    if (mode === "radio") return radioPlaying();
+    return true;
+  }
 
   function ensureEngine() {
     if (ctx) return;
@@ -566,17 +588,75 @@
       chords: CFG.MUSIC_CHORDS,
       order: CFG.MUSIC_CHORD_ORDER,
       bass: CFG.MUSIC_BASS,
-      volume: CFG.MUSIC_VOLUME !== undefined ? CFG.MUSIC_VOLUME : 0.5,
+      volume: VOL,
     });
     engine.start(ctx.currentTime + 0.1);
-    setInterval(() => { if (enabled && audioRunning()) engine.scheduleUntil(ctx.currentTime + 1.2); }, 250);
+    setInterval(() => { if (mode === "generative" && audioRunning()) engine.scheduleUntil(ctx.currentTime + 1.2); }, 250);
     ctx.onstatechange = updatePill;
     if (currentFile) onPhoto(currentFile);
   }
 
+  function startGenerative() {
+    ensureEngine();
+    if (!ctx) return;
+    ctx.resume().then(updatePill);
+    engine.setVolume(VOL, ctx.currentTime);
+    if (currentFile) onPhoto(currentFile);
+  }
+
+  function stopGenerative() {
+    if (!ctx) return;
+    engine.setVolume(0, ctx.currentTime);
+    setTimeout(() => { if (mode !== "generative") ctx.suspend(); }, 3000); // fade, then let the CPU rest
+  }
+
+  // ---- Moon Phase Radio: a live MP3 stream in a plain <audio> element.
+
+  function fadeRadio(to, ms, then) {
+    clearInterval(radioFade);
+    const from = radio.volume, t0 = performance.now();
+    radioFade = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      radio.volume = from + (to - from) * k;
+      if (k >= 1) { clearInterval(radioFade); radioFade = null; if (then) then(); }
+    }, 50);
+  }
+
+  function startRadio() {
+    if (!radio) {
+      radio = new Audio();
+      radio.preload = "none";
+      radio.addEventListener("playing", updatePill);
+      radio.addEventListener("pause", updatePill);
+      // Live streams drop now and then; reconnect quietly.
+      const reconnect = () => {
+        if (mode !== "radio" || radioRetry) return;
+        radioRetry = setTimeout(() => { radioRetry = null; if (mode === "radio") startRadio(); }, 4000);
+      };
+      radio.addEventListener("error", reconnect);
+      radio.addEventListener("ended", reconnect);
+    }
+    // A fresh connection each time, so it plays what's on now, not a stale buffer.
+    radio.src = RADIO_URL + (RADIO_URL.includes("?") ? "&" : "?") + "t=" + Date.now();
+    radio.volume = 0;
+    const p = radio.play();
+    if (p && p.then) p.then(() => fadeRadio(RADIO_VOL, 1500), updatePill);
+  }
+
+  function stopRadio() {
+    if (!radio) return;
+    clearTimeout(radioRetry); radioRetry = null;
+    fadeRadio(0, 1200, () => {
+      if (mode === "radio") return;
+      radio.pause();
+      radio.removeAttribute("src"); // hang up, so the stream stops downloading
+      radio.load();
+    });
+  }
+
   function onPhoto(f) {
     currentFile = f;
-    if (!engine || !enabled) return;
+    if (!engine || mode !== "generative") return;
     const token = ++moodToken;
     moodFor(f).then((m) => {
       if (token !== moodToken) return; // a newer photo took over
@@ -585,31 +665,29 @@
   }
 
   function savePref() {
-    try { localStorage.setItem(PREF_KEY, enabled ? "on" : "off"); } catch (e) {}
+    try { localStorage.setItem(PREF_KEY, mode); } catch (e) {}
   }
 
-  function toggle() {
-    enabled = !enabled;
+  function setMode(next) {
+    if (next === mode) return;
+    const prev = mode;
+    mode = next;
     savePref();
-    if (enabled) {
-      ensureEngine();
-      if (!ctx) return;
-      ctx.resume();
-      engine.setVolume(CFG.MUSIC_VOLUME !== undefined ? CFG.MUSIC_VOLUME : 0.5, ctx.currentTime);
-      if (currentFile) onPhoto(currentFile);
-      flash("♪ Music on");
-    } else if (ctx) {
-      engine.setVolume(0, ctx.currentTime);
-      setTimeout(() => { if (!enabled) ctx.suspend(); }, 3000); // fade, then let the CPU rest
-      flash("Music off");
-    }
+    if (prev === "generative") stopGenerative();
+    if (prev === "radio") stopRadio();
+    if (mode === "generative") { startGenerative(); flash("♪ Generative music"); }
+    else if (mode === "radio") { startRadio(); flash("♪ " + RADIO_NAME); }
+    else flash("Music off");
   }
+
+  // Generative → Moon Phase Radio → off → generative …
+  function toggle() { setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]); }
 
   // ---- the "Tap for sound" pill
 
   function updatePill() {
     if (!pill || pillTimer) return;
-    const blocked = enabled && !audioRunning();
+    const blocked = mode !== "off" && !soundRunning();
     pill.textContent = "♪ Tap for sound";
     pill.classList.toggle("visible", blocked);
   }
@@ -626,14 +704,19 @@
     }, 1800);
   }
 
+  // Starts whichever soundtrack is chosen, from inside a user gesture.
+  function unblock() {
+    if (mode === "generative") { ensureEngine(); if (ctx) ctx.resume().then(updatePill); return !!ctx; }
+    if (mode === "radio") { startRadio(); return true; }
+    return false;
+  }
+
   // The first touch while sound is blocked just turns the sound on. It's
   // caught before the slideshow's own gesture handling sees it, so it
   // doesn't also skip to the next photo.
   function onPointerDownCapture(e) {
-    if (!enabled || audioRunning()) return;
-    ensureEngine();
-    if (!ctx) return;
-    ctx.resume().then(updatePill);
+    if (mode === "off" || soundRunning()) return;
+    if (!unblock()) return;
     // The splash already keeps its dismissing tap away from the slideshow,
     // and needs that tap's pointerup to close itself.
     if (e.target && e.target.closest && e.target.closest("#splash")) return;
@@ -651,10 +734,10 @@
   // see the splash-dismissing tap or key before the splash swallows it.
   window.addEventListener("pointerdown", onPointerDownCapture, true);
   window.addEventListener("pointerup", onPointerUpCapture, true);
-  window.addEventListener("keydown", () => {
-    if (!enabled || audioRunning()) return;
-    ensureEngine();
-    if (ctx) ctx.resume().then(updatePill);
+  window.addEventListener("keydown", (e) => {
+    if (mode === "off" || soundRunning()) return;
+    if ((e.key === "m" || e.key === "M") && !document.getElementById("splash")) return; // M is about to switch it anyway
+    unblock();
   }, true);
 
   function init() {
@@ -663,17 +746,18 @@
     (document.getElementById("frame") || document.body).appendChild(pill);
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && enabled && ctx) ctx.resume().then(updatePill);
+      if (document.visibilityState === "visible" && mode === "generative" && ctx) ctx.resume().then(updatePill);
     });
     document.addEventListener("photoframe:photo", (e) => onPhoto(e.detail));
 
     // Try to start right away. Where autoplay is allowed (the Electron app,
     // some kiosk browsers) this just plays; elsewhere the pill appears.
-    if (enabled) ensureEngine();
+    if (mode === "generative") ensureEngine();
+    else if (mode === "radio") startRadio();
     // Don't flash the pill behind the splash; it may start the sound anyway.
     setTimeout(updatePill, document.getElementById("splash") ? 5600 : 600);
   }
 
-  window.photoMusic = { toggle, onPhoto };
+  window.photoMusic = { toggle, setMode, onPhoto, get mode() { return mode; } };
   document.addEventListener("DOMContentLoaded", init);
 })();

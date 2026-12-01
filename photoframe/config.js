@@ -29,9 +29,16 @@ window.CONFIG = {
   SHOW_CAMERA: false,
 
   // Generative ambient music steered by each photo (music.js, this page only).
-  // Double-tap the top of the screen, or press "m", to turn it on/off; that
-  // choice is remembered. ?music=off in the address forces it off.
+  // Double-tap the top of the screen, or press "m", to switch soundtracks:
+  // generative -> Moon Phase Radio -> off. The choice is remembered.
+  // ?music=generative / ?music=radio / ?music=off in the address overrides it.
   MUSIC_ON_BY_DEFAULT: true,
+  MUSIC_DEFAULT: "generative",  // what a first-time visitor hears: "generative" or "radio"
+
+  // The other soundtrack: Moon Phase Radio, a live ambient/downtempo stream (UK).
+  RADIO_NAME: "Moon Phase Radio",
+  RADIO_STREAM_URL: "https://cp12.serverse.com/proxy/moonphase/stream",
+  RADIO_VOLUME: 0.6,   // 0 to 1
   MUSIC_VOLUME: 0.5,   // 0 to 1
   MUSIC_KEY: "D",      // drone note when MUSIC_BASS is "key": C, C#, D ... B
 
