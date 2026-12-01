@@ -30,14 +30,17 @@ window.CONFIG = {
 
   // Generative ambient music steered by each photo (music.js, this page only).
   // Double-tap the top of the screen, or press "m", to switch soundtracks:
-  // generative -> Moon Phase Radio -> off. The choice is remembered.
-  // ?music=generative / ?music=radio / ?music=off in the address overrides it.
+  // generative -> each radio station below -> off. The choice is remembered.
+  // ?music=generative / moonphase / mossgarden / off in the address overrides it.
   MUSIC_ON_BY_DEFAULT: true,
-  MUSIC_DEFAULT: "generative",  // what a first-time visitor hears: "generative" or "radio"
+  MUSIC_DEFAULT: "generative",  // what a first-time visitor hears: "generative" or a station id
 
-  // The other soundtrack: Moon Phase Radio, a live ambient/downtempo stream (UK).
-  RADIO_NAME: "Moon Phase Radio",
-  RADIO_STREAM_URL: "https://cp12.serverse.com/proxy/moonphase/stream",
+  // Radio soundtracks, in the order M steps through them. Each is a live MP3
+  // stream; add or reorder freely (id is what ?music= takes).
+  RADIO_STATIONS: [
+    { id: "moonphase", name: "Moon Phase Radio", url: "https://cp12.serverse.com/proxy/moonphase/stream" }, // ambient/downtempo, UK
+    { id: "mossgarden", name: "Moss Garden", url: "https://radio.moss.garden/listen/moss_garden/radio.mp3" }, // ambient, via muso.fm
+  ],
   RADIO_VOLUME: 0.6,   // 0 to 1
   MUSIC_VOLUME: 0.5,   // 0 to 1
   MUSIC_KEY: "D",      // drone note when MUSIC_BASS is "key": C, C#, D ... B
