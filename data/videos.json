@@ -37,6 +37,16 @@
           "title": "Select Comedy Sketches",
           "items": [
             {
+              "title": "The Stranger Things Cast Raps a Recap of the Entire Series in One Minute",
+              "youtube": "-cQ_V7rBHeY",
+              "thumb": "img/yt--cQ_V7rBHeY.webp",
+              "frames": [
+                "https://i.ytimg.com/vi/-cQ_V7rBHeY/maxres1.jpg",
+                "https://i.ytimg.com/vi/-cQ_V7rBHeY/maxres2.jpg",
+                "https://i.ytimg.com/vi/-cQ_V7rBHeY/maxres3.jpg"
+              ]
+            },
+            {
               "title": "You Can See Everything with Jamie Lee Curtis",
               "youtube": "jLXghyVDXbg",
               "thumb": "img/you-can-see-everything.webp",
