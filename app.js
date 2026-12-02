@@ -142,78 +142,10 @@
     if (pick.href) location.href = pick.href; else openViewer(pick.v, { shuffle: true });
   }
 
-  function wallCard(v, size) {
-    const li = card(v);
-    li.className = "w-item w-" + size;
-    return li;
-  }
-
-  function renderWall(page, main) {
-    if (wallCleanup) wallCleanup();
-    const f = page.featured;
-    const grid = el("ul", { class: "wall" });
-
-    const feat = el("li", { class: "w-feature" });
-    const fb = el("button", { class: "card", type: "button", "aria-label": "Play " + f.title },
-      el("div", { class: "thumb vig" }, el("img", { src: f.thumb, alt: "", decoding: "async" }), el("span", { class: "big-play", "aria-hidden": "true" })),
-      el("span", { class: "kicker", text: f.kicker || "Featured" }),
-      el("span", { class: "title", text: f.title }));
-    fb.addEventListener("click", () => openViewer(f));
-    feat.append(fb);
-
-    const nav = el("li", { class: "w-jump" });
-    const jl = el("nav", { "aria-label": "More to watch" },
-      ...(page.jump || []).map((j) => el("a", { href: j.href },
-        el("span", { class: "j-label", text: j.label }), el("span", { class: "j-note", text: j.note + " →" }))));
-    const sh = el("button", { class: "shuffle", type: "button", "aria-label": "Surprise me: play a random video from the site" },
-      );
-    // Ribbon banner drawn behind the label: two notched tails folded behind, then the arched band on top, with the label set along the band's curve.
-    sh.insertAdjacentHTML("afterbegin", `<svg class="ribbon" viewBox="0 0 240 92" aria-hidden="true">
-      <path class="rb-tail" d="M40 38 L0 38 L13 57 L0 76 L40 76 Z"/>
-      <path class="rb-fold" d="M22 64 L40 76 L40 64 Z"/>
-      <path class="rb-tail" d="M200 38 L240 38 L227 57 L240 76 L200 76 Z"/>
-      <path class="rb-fold" d="M218 64 L200 76 L200 64 Z"/>
-      <path class="rb-band" d="M22 20 Q120 30 218 20 L218 64 Q120 74 22 64 Z"/>
-      <path id="rb-arc" d="M22 51 Q120 61 218 51" fill="none"/>
-      <text class="rb-text"><textPath href="#rb-arc" startOffset="50%" text-anchor="middle">Surprise Me!</textPath></text>
-    </svg>`);
-    sh.addEventListener("click", playRandom);
-    const jumpInner = el("div", { class: "jump-inner" },
-      el("div", { class: "sh-wrap" }, sh, el("p", { class: "j-count", text: `Any of ${shufflePool().length} videos` })), jl);
-    nav.append(jumpInner);
-
-    const sizes = shuffled(page.sections[0].items.map((_, i) => ["s", "s", "m", "m", "l"][i % 5]));
-    const items = shuffled(page.sections[0].items).map((v, i) => wallCard(v, sizes[i]));
-    // A note at the top of the wall says the order is fresh each visit, with a button to deal it again.
-    const reshuffleBtn = el("button", { class: "reshuffle", type: "button" },
-      el("span", { class: "rs-icon", "aria-hidden": "true", text: "↻" }), el("span", { text: "Shuffle again" }));
-    const note = el("li", { class: "w-note" },
-      el("span", { class: "wn-text" }, "Shuffled fresh for this visit", el("span", { class: "wn-count", text: ` · ${items.length} sketches` })), reshuffleBtn);
-    grid.append(feat, nav, note, ...items);
-    main.append(el("section", { class: "wall-wrap" }, grid));
-
-    // Size each tile's row span from its real height so titles never collide (masonry on an 8px row grid).
-    const fit = () => {
-      const cs = getComputedStyle(grid);
-      const row = parseFloat(cs.gridAutoRows) || 8, gap = parseFloat(cs.rowGap) || 0;
-      const span = (h) => Math.max(1, Math.ceil((h + gap) / (row + gap)));
-      const wide = grid.classList.toggle("is-wide", parseInt(cs.getPropertyValue("--cols")) >= 8);
-      const fCard = feat.firstElementChild, fThumb = fCard.querySelector(".thumb");
-      const fSpan = span(fCard.offsetHeight + (wide ? 48 : 28));
-      feat.style.gridRowEnd = "span " + fSpan;
-      // Wide: the links column runs the full height of the featured video (contents centered on its picture), so the wall starts below both.
-      nav.style.gridRowEnd = "span " + (wide ? Math.max(fSpan, span(jumpInner.offsetHeight + 16)) : span(jumpInner.offsetHeight + 32));
-      nav.style.setProperty("--pic-h", fThumb.offsetHeight + "px");
-      note.style.gridRowEnd = "span " + span(note.offsetHeight + 30);
-      for (const li of items) li.style.gridRowEnd = "span " + span(li.firstElementChild.offsetHeight + 20);
-    };
-    const ro = new ResizeObserver(fit);
-    ro.observe(grid);
-    ro.observe(note);
-    requestAnimationFrame(fit);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
-
-    // ---- Motion: tiles are dealt onto the wall as they scroll into view, and "Shuffle again" glides them to new spots ----
+  // Wall motion, shared by the home page and the shuffled walls on other pages: tiles are dealt in
+  // as they scroll into view, and the "Shuffle again" button glides them to a new order and new sizes.
+  function wallMotion(grid, items, fit, reshuffleBtn) {
+    // Tiles start hidden and are dealt onto the wall as they scroll into view.
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const rand = (a, b) => a + Math.random() * (b - a);
     const settle = "cubic-bezier(.22, 1.18, .36, 1)"; // a soft overshoot, like a card landing on a table
@@ -266,9 +198,90 @@
         ], { duration: rand(700, 980), delay: rand(0, 140), easing: settle });
       }
     });
+    return () => { if (io) io.disconnect(); };
+  }
+
+  // The strip above a shuffled wall: says the order is fresh each visit, with a button to deal it again.
+  function shuffleNote(count, noun) {
+    const btn = el("button", { class: "reshuffle", type: "button" },
+      el("span", { class: "rs-icon", "aria-hidden": "true", text: "↻" }), el("span", { text: "Shuffle again" }));
+    const note = el("li", { class: "w-note" },
+      el("span", { class: "wn-text" }, "Shuffled fresh for this visit", count ? el("span", { class: "wn-count", text: ` · ${count} ${noun}` }) : null), btn);
+    return [note, btn];
+  }
+
+  function wallCard(v, size) {
+    const li = card(v);
+    li.className = "w-item w-" + size;
+    return li;
+  }
+
+  function renderWall(page, main) {
+    if (wallCleanup) wallCleanup();
+    const f = page.featured;
+    const grid = el("ul", { class: "wall" });
+
+    const feat = el("li", { class: "w-feature" });
+    const fb = el("button", { class: "card", type: "button", "aria-label": "Play " + f.title },
+      el("div", { class: "thumb vig" }, el("img", { src: f.thumb, alt: "", decoding: "async" }), el("span", { class: "big-play", "aria-hidden": "true" })),
+      el("span", { class: "kicker", text: f.kicker || "Featured" }),
+      el("span", { class: "title", text: f.title }));
+    fb.addEventListener("click", () => openViewer(f));
+    feat.append(fb);
+
+    const nav = el("li", { class: "w-jump" });
+    const jl = el("nav", { "aria-label": "More to watch" },
+      ...(page.jump || []).map((j) => el("a", { href: j.href },
+        el("span", { class: "j-label", text: j.label }), el("span", { class: "j-note", text: j.note + " →" }))));
+    const sh = el("button", { class: "shuffle", type: "button", "aria-label": "Surprise me: play a random video from the site" },
+      );
+    // Ribbon banner drawn behind the label: two notched tails folded behind, then the arched band on top, with the label set along the band's curve.
+    sh.insertAdjacentHTML("afterbegin", `<svg class="ribbon" viewBox="0 0 240 92" aria-hidden="true">
+      <path class="rb-tail" d="M40 38 L0 38 L13 57 L0 76 L40 76 Z"/>
+      <path class="rb-fold" d="M22 64 L40 76 L40 64 Z"/>
+      <path class="rb-tail" d="M200 38 L240 38 L227 57 L240 76 L200 76 Z"/>
+      <path class="rb-fold" d="M218 64 L200 76 L200 64 Z"/>
+      <path class="rb-band" d="M22 20 Q120 30 218 20 L218 64 Q120 74 22 64 Z"/>
+      <path id="rb-arc" d="M22 51 Q120 61 218 51" fill="none"/>
+      <text class="rb-text"><textPath href="#rb-arc" startOffset="50%" text-anchor="middle">Surprise Me!</textPath></text>
+    </svg>`);
+    sh.addEventListener("click", playRandom);
+    const jumpInner = el("div", { class: "jump-inner" },
+      el("div", { class: "sh-wrap" }, sh, el("p", { class: "j-count", text: `Any of ${shufflePool().length} videos` })), jl);
+    nav.append(jumpInner);
+
+    const sizes = shuffled(page.sections[0].items.map((_, i) => ["s", "s", "m", "m", "l"][i % 5]));
+    const items = shuffled(page.sections[0].items).map((v, i) => wallCard(v, sizes[i]));
+    // A note at the top of the wall says the order is fresh each visit, with a button to deal it again.
+    const [note, reshuffleBtn] = shuffleNote(items.length, "sketches");
+    grid.append(feat, nav, note, ...items);
+    main.append(el("section", { class: "wall-wrap" }, grid));
+
+    // Size each tile's row span from its real height so titles never collide (masonry on an 8px row grid).
+    const fit = () => {
+      const cs = getComputedStyle(grid);
+      const row = parseFloat(cs.gridAutoRows) || 8, gap = parseFloat(cs.rowGap) || 0;
+      const span = (h) => Math.max(1, Math.ceil((h + gap) / (row + gap)));
+      const wide = grid.classList.toggle("is-wide", parseInt(cs.getPropertyValue("--cols")) >= 8);
+      const fCard = feat.firstElementChild, fThumb = fCard.querySelector(".thumb");
+      const fSpan = span(fCard.offsetHeight + (wide ? 48 : 28));
+      feat.style.gridRowEnd = "span " + fSpan;
+      // Wide: the links column runs the full height of the featured video (contents centered on its picture), so the wall starts below both.
+      nav.style.gridRowEnd = "span " + (wide ? Math.max(fSpan, span(jumpInner.offsetHeight + 16)) : span(jumpInner.offsetHeight + 32));
+      nav.style.setProperty("--pic-h", fThumb.offsetHeight + "px");
+      note.style.gridRowEnd = "span " + span(note.offsetHeight + 30);
+      for (const li of items) li.style.gridRowEnd = "span " + span(li.firstElementChild.offsetHeight + 20);
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(grid);
+    ro.observe(note);
+    requestAnimationFrame(fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+
+    const motionDone = wallMotion(grid, items, fit, reshuffleBtn);
 
     const bg = backdrop();
-    wallCleanup = () => { ro.disconnect(); if (io) io.disconnect(); bg(); wallCleanup = null; };
+    wallCleanup = () => { ro.disconnect(); motionDone(); bg(); wallCleanup = null; };
   }
 
   // A plain section laid out as a sketch wall: three sizes, new random order every visit,
@@ -278,7 +291,8 @@
     const vids = shuffled(s.items);
     const sizes = shuffled(vids.map((_, i) => ["s", "s", "m", "m", "l"][i % 5]));
     const items = vids.map((v, i) => wallCard(v, sizes[i]));
-    grid.append(...items);
+    const [note, reshuffleBtn] = shuffleNote(0); // the section head already shows the count
+    grid.append(note, ...items);
     const n = s.items.length;
     const sec = el("section", { class: "section wall-section" },
       el("div", { class: "section-head" },
@@ -297,7 +311,9 @@
     ro.observe(grid);
     requestAnimationFrame(fit);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
-    return [sec, () => ro.disconnect()];
+    ro.observe(note);
+    const motionDone = wallMotion(grid, items, fit, reshuffleBtn);
+    return [sec, () => { ro.disconnect(); motionDone(); }];
   }
 
   // Featured video at the top of a regular page (Music). When it comes from a cover-flow series
