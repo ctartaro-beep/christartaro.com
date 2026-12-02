@@ -202,11 +202,11 @@
   }
 
   // The strip above a shuffled wall: says the order is fresh each visit, with a button to deal it again.
-  function shuffleNote(count, noun) {
+  function shuffleNote() {
     const btn = el("button", { class: "reshuffle", type: "button" },
       el("span", { class: "rs-icon", "aria-hidden": "true", text: "↻" }), el("span", { text: "Shuffle again" }));
     const note = el("li", { class: "w-note" },
-      el("span", { class: "wn-text" }, "Shuffled fresh for this visit", count ? el("span", { class: "wn-count", text: ` · ${count} ${noun}` }) : null), btn);
+      el("span", { class: "wn-text", text: "Shuffled fresh for this visit" }), btn);
     return [note, btn];
   }
 
@@ -253,7 +253,7 @@
     const sizes = shuffled(page.sections[0].items.map((_, i) => ["s", "s", "m", "m", "l"][i % 5]));
     const items = shuffled(page.sections[0].items).map((v, i) => wallCard(v, sizes[i]));
     // A note at the top of the wall says the order is fresh each visit, with a button to deal it again.
-    const [note, reshuffleBtn] = shuffleNote(items.length, "sketches");
+    const [note, reshuffleBtn] = shuffleNote();
     grid.append(feat, nav, note, ...items);
     main.append(el("section", { class: "wall-wrap" }, grid));
 
@@ -291,7 +291,7 @@
     const vids = shuffled(s.items);
     const sizes = shuffled(vids.map((_, i) => ["s", "s", "m", "m", "l"][i % 5]));
     const items = vids.map((v, i) => wallCard(v, sizes[i]));
-    const [note, reshuffleBtn] = shuffleNote(0); // the section head already shows the count
+    const [note, reshuffleBtn] = shuffleNote();
     grid.append(note, ...items);
     const n = s.items.length;
     const sec = el("section", { class: "section wall-section" },

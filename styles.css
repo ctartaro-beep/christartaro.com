@@ -795,7 +795,7 @@ a.search-md { text-decoration: none; }
 .w-pending { opacity: 0; }
 .wn-text { min-width: 0; }
 .reshuffle { white-space: nowrap; }
-@media (max-width: 480px) { .wn-count { display: none; } .w-note { letter-spacing: .06em; } }
+@media (max-width: 480px) { .w-note { letter-spacing: .06em; } }
 .w-note {
   grid-column: 1 / -1;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
