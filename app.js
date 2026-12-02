@@ -184,7 +184,12 @@
 
     const sizes = shuffled(page.sections[0].items.map((_, i) => ["s", "s", "m", "m", "l"][i % 5]));
     const items = shuffled(page.sections[0].items).map((v, i) => wallCard(v, sizes[i]));
-    grid.append(feat, nav, ...items);
+    // A note at the top of the wall says the order is fresh each visit, with a button to deal it again.
+    const reshuffleBtn = el("button", { class: "reshuffle", type: "button" },
+      el("span", { class: "rs-icon", "aria-hidden": "true", text: "↻" }), el("span", { text: "Shuffle again" }));
+    const note = el("li", { class: "w-note" },
+      el("span", { class: "wn-text" }, "Shuffled fresh for this visit", el("span", { class: "wn-count", text: ` · ${items.length} sketches` })), reshuffleBtn);
+    grid.append(feat, nav, note, ...items);
     main.append(el("section", { class: "wall-wrap" }, grid));
 
     // Size each tile's row span from its real height so titles never collide (masonry on an 8px row grid).
@@ -199,15 +204,71 @@
       // Wide: the links column runs the full height of the featured video (contents centered on its picture), so the wall starts below both.
       nav.style.gridRowEnd = "span " + (wide ? Math.max(fSpan, span(jumpInner.offsetHeight + 16)) : span(jumpInner.offsetHeight + 32));
       nav.style.setProperty("--pic-h", fThumb.offsetHeight + "px");
+      note.style.gridRowEnd = "span " + span(note.offsetHeight + 30);
       for (const li of items) li.style.gridRowEnd = "span " + span(li.firstElementChild.offsetHeight + 20);
     };
     const ro = new ResizeObserver(fit);
     ro.observe(grid);
+    ro.observe(note);
     requestAnimationFrame(fit);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 
+    // ---- Motion: tiles are dealt onto the wall as they scroll into view, and "Shuffle again" glides them to new spots ----
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const settle = "cubic-bezier(.22, 1.18, .36, 1)"; // a soft overshoot, like a card landing on a table
+    let io = null;
+    if (!calm && "IntersectionObserver" in window && items[0] && items[0].animate) {
+      for (const li of items) li.classList.add("w-pending");
+      let queue = [], timer = 0;
+      const deal = () => {
+        // Deal the tiles that just came into view top-to-bottom, left-to-right, a beat apart.
+        queue.sort((a, b) => { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); return (ra.top - rb.top) || (ra.left - rb.left); });
+        queue.forEach((li, i) => {
+          const ang = rand(0, Math.PI * 2), dist = rand(26, 64);
+          li.classList.remove("w-pending");
+          li.animate([
+            { opacity: 0, transform: `translate(${Math.cos(ang) * dist}px, ${Math.sin(ang) * dist + 18}px) rotate(${rand(-4, 4)}deg) scale(.93)` },
+            { opacity: 1, transform: "none" },
+          ], { duration: rand(620, 860), delay: Math.min(i, 14) * 55 + rand(0, 40), easing: settle, fill: "backwards" });
+        });
+        queue = [];
+      };
+      io = new IntersectionObserver((entries) => {
+        for (const e of entries) if (e.isIntersecting) { io.unobserve(e.target); queue.push(e.target); }
+        if (queue.length) { clearTimeout(timer); timer = setTimeout(deal, 30); }
+      }, { rootMargin: "0px 0px -6% 0px" });
+      requestAnimationFrame(() => requestAnimationFrame(() => items.forEach((li) => io.observe(li))));
+    }
+
+    reshuffleBtn.addEventListener("click", () => {
+      if (io) { io.disconnect(); io = null; }
+      const first = new Map(items.map((li) => [li, li.getBoundingClientRect()]));
+      // New order and new sizes, then re-measure the masonry.
+      const newSizes = shuffled(items.map((_, i) => ["s", "s", "m", "m", "l"][i % 5]));
+      const order = shuffled(items.slice());
+      order.forEach((li, i) => { li.classList.remove("w-pending"); li.className = li.className.replace(/\bw-(s|m|l)\b/, "w-" + newSizes[i]); });
+      grid.append(...order);
+      fit();
+      reshuffleBtn.classList.remove("spin"); void reshuffleBtn.offsetWidth; reshuffleBtn.classList.add("spin");
+      if (calm || !items[0].animate) return;
+      const vh = innerHeight;
+      for (const li of order) {
+        const a = first.get(li), b = li.getBoundingClientRect();
+        // Only tiles that are on screen before or after get the glide; the rest just land.
+        if ((a.bottom < -80 || a.top > vh + 80) && (b.bottom < -80 || b.top > vh + 80)) continue;
+        const dx = a.left - b.left, dy = a.top - b.top, sx = a.width / b.width, sy = a.height / b.height;
+        const lift = rand(-26, -8), r = rand(-3, 3);
+        li.animate([
+          { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, transformOrigin: "0 0", zIndex: 3 },
+          { transform: `translate(${dx * .45}px, ${dy * .45 + lift}px) rotate(${r}deg) scale(${(sx + 1) / 2}, ${(sy + 1) / 2})`, transformOrigin: "0 0", offset: .45, zIndex: 3 },
+          { transform: "none", transformOrigin: "0 0", zIndex: 3 },
+        ], { duration: rand(700, 980), delay: rand(0, 140), easing: settle });
+      }
+    });
+
     const bg = backdrop();
-    wallCleanup = () => { ro.disconnect(); bg(); wallCleanup = null; };
+    wallCleanup = () => { ro.disconnect(); if (io) io.disconnect(); bg(); wallCleanup = null; };
   }
 
   // A plain section laid out as a sketch wall: three sizes, new random order every visit,
@@ -229,6 +290,7 @@
       const cs = getComputedStyle(grid);
       const row = parseFloat(cs.gridAutoRows) || 8, gap = parseFloat(cs.rowGap) || 0;
       const span = (h) => Math.max(1, Math.ceil((h + gap) / (row + gap)));
+      note.style.gridRowEnd = "span " + span(note.offsetHeight + 30);
       for (const li of items) li.style.gridRowEnd = "span " + span(li.firstElementChild.offsetHeight + 20);
     };
     const ro = new ResizeObserver(fit);
