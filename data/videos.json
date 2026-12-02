@@ -37,6 +37,16 @@
           "title": "Select Comedy Sketches",
           "items": [
             {
+              "title": "Will Arnett and Jimmy Did Not Watch The Hunting Wives Season 2 (Cold Open)",
+              "youtube": "fvDRTpZGA2g",
+              "thumb": "img/yt-fvDRTpZGA2g.webp",
+              "frames": [
+                "https://i.ytimg.com/vi/fvDRTpZGA2g/maxres1.jpg",
+                "https://i.ytimg.com/vi/fvDRTpZGA2g/maxres2.jpg",
+                "https://i.ytimg.com/vi/fvDRTpZGA2g/maxres3.jpg"
+              ]
+            },
+            {
               "title": "The Stranger Things Cast Raps a Recap of the Entire Series in One Minute",
               "youtube": "-cQ_V7rBHeY",
               "thumb": "img/yt--cQ_V7rBHeY.webp",
