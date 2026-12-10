@@ -9,6 +9,7 @@ Static portfolio site for Chris Tartaro, hosted on GitHub Pages. No build step.
 - `img/` holds the video thumbnails, copied off Squarespace.
 - `photoframe/` is a full-screen random-photo slideshow fed by a public Google Drive folder. It shows portrait photos on portrait screens and landscape on landscape. Its look and behavior load from the family frame repo (`ctartaro-beep/photoframe`); only `photoframe/config.js` lives here.
 - `ctmdb/` (Music DB) and `ctmdb2/` (Musical Memoir) are standalone pages, unlisted in the menu. Their code was moved over from Squarespace as-is. Musical Memoir's albums live in `ctmdb2/albums.json`; add them with the unlisted form at `/ctmdb2/add/`, which saves to that file through a GitHub token stored in the browser.
+- `albums-bqdffi55he/` is an unlisted, password-locked list of Chris's Google Photos album links (noindex, not in the menu). The list exists only encrypted, in `albums-bqdffi55he/albums.enc.json` (AES-GCM, key from the password via PBKDF2; see `crypt.js`). Never commit a plain copy of it. Edit it at `/albums-bqdffi55he/edit/`: show/hide, add or remove albums and change the password, saved with the same browser-stored GitHub token as the Musical Memoir form.
 
 ## Adding a video
 

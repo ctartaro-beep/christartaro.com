@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#111110">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Edit Photo Albums · Chris Tartaro</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../../styles.css">
+<style>
+  /* Edits the locked album list: show/hide, add, remove, change password.
+     Saves the re-encrypted list to albums.enc.json in the GitHub repo using a token
+     kept only in this browser (the same one the Musical Memoir add form uses). */
+  main { padding-bottom: 72px; }
+  h2 { font: 400 .75rem/1 var(--mono); letter-spacing: .1em; color: var(--muted); text-transform: uppercase; margin: 40px 0 14px; }
+  .field-in { padding: 9px 12px; background: var(--surface); color: var(--fg); border: 1px solid var(--rule); border-radius: 6px; font: 400 .95rem/1.3 var(--body); }
+  .field-in:focus { outline: none; border-color: var(--tally); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .grow { flex: 1 1 240px; }
+  .btn { padding: 9px 16px; background: var(--surface); color: var(--fg); border: 1px solid var(--rule); border-radius: 6px; font: 500 .9rem/1 var(--body); cursor: pointer; }
+  .btn:hover { border-color: var(--tally); }
+  .btn.primary { border-color: var(--tally); }
+  .msg { font-size: .9rem; min-height: 1.4em; margin-top: 12px; color: var(--muted); }
+  .msg.err { color: var(--tally); } .msg.ok { color: var(--fg); }
+  .hint { color: var(--muted); font-size: .9rem; max-width: 640px; }
+  .list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--rule); }
+  .list li { display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--rule); padding: 8px 2px; }
+  .list li.off .t { color: var(--muted); text-decoration: line-through; }
+  .list .t { flex: 1; font: 500 1rem/1.3 var(--body); }
+  .list .n, .list .note { font: 400 .72rem/1.2 var(--mono); color: var(--muted); }
+  .list .note { display: block; margin-top: 3px; }
+  .list a, .x { font: 400 .72rem/1 var(--mono); color: var(--muted); text-decoration: none; background: none; border: 0; cursor: pointer; padding: 4px; }
+  .list a:hover, .x:hover { color: var(--tally); }
+  .list input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--tally); }
+  details { margin-top: 40px; color: var(--muted); }
+  details summary { cursor: pointer; font: 400 .75rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+  details ol { font-size: .9rem; }
+  .bar { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--rule); padding: 12px 0; margin-top: 24px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <a class="name" href="../../">Chris Tartaro</a>
+    <p class="role">Edit Photo Albums · <a href="../">view page</a></p>
+  </div>
+</header>
+<main class="wrap">
+  <form id="gate" style="max-width:420px;margin-top:40px">
+    <h2>Password</h2>
+    <div class="row"><input class="field-in grow" id="pw" type="password" autocomplete="current-password" required autofocus><button class="btn" type="submit" id="open">Open</button></div>
+    <p class="msg err" id="gate-msg" role="alert"></p>
+  </form>
+
+  <div id="editor" hidden>
+    <h2>Add an album</h2>
+    <p class="hint">In Google Photos, open the album, choose Share, then Create link (or Copy link), and paste it here.</p>
+    <form id="add" class="row">
+      <input class="field-in grow" id="a-title" placeholder="Album name" required>
+      <input class="field-in grow" id="a-url" type="url" placeholder="https://photos.app.goo.gl/…" required>
+      <input class="field-in" id="a-items" type="number" min="0" placeholder="Photos" style="width:110px">
+      <button class="btn" type="submit">Add to top</button>
+    </form>
+
+    <h2>Albums</h2>
+    <p class="hint">Untick an album to hide it from the page without deleting it. Albums without link sharing only open for you, so they start hidden.</p>
+    <div class="row">
+      <input class="field-in grow" id="q" type="search" placeholder="Search" autocomplete="off">
+      <select class="field-in" id="which"><option value="all">All</option><option value="on">Shown</option><option value="off">Hidden</option></select>
+      <span class="n" id="count" style="font:400 .75rem/1 var(--mono);color:var(--muted)"></span>
+    </div>
+    <ul class="list" id="list"></ul>
+
+    <details>
+      <summary>Change password</summary>
+      <p class="hint">Takes effect when you save. Anyone with the old password loses access, and devices that remembered it will ask again.</p>
+      <div class="row"><input class="field-in grow" id="newpw" type="password" autocomplete="new-password" placeholder="New password (leave blank to keep the current one)"></div>
+    </details>
+
+    <details id="settings">
+      <summary>Connection to GitHub · <span id="conn">Not connected</span></summary>
+      <p class="hint">Saving writes the locked list to the site. It needs a GitHub access token, stored only in this browser. If you already set one up for the Musical Memoir add form, it works here too.</p>
+      <ol>
+        <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → New fine-grained token</a>.</li>
+        <li>Repository access: <b>Only select repositories</b> → <b>ctartaro-beep/christartaro.com</b>.</li>
+        <li>Permissions → Repository → <b>Contents: Read and write</b>. Nothing else.</li>
+        <li>Generate it, then paste it here.</li>
+      </ol>
+      <div class="row"><input class="field-in grow" id="token" type="password" placeholder="github_pat_…" autocomplete="off"><button class="btn" type="button" id="save-token">Save token</button><button class="btn" type="button" id="forget-token">Forget token</button></div>
+    </details>
+
+    <div class="bar">
+      <div class="row" style="margin:0">
+        <button class="btn primary" type="button" id="save">Save to site</button>
+        <button class="btn" type="button" id="download">Download locked file</button>
+        <span class="msg" id="msg" style="margin:0"></span>
+      </div>
+    </div>
+  </div>
+</main>
+<script src="../crypt.js"></script>
+<script>
+(function () {
+  "use strict";
+  var REPO = "ctartaro-beep/christartaro.com", PATH = "albums-bqdffi55he/albums.enc.json", BRANCH = "main", TOKEN_KEY = "memoir-gh-token";
+  var $ = function (id) { return document.getElementById(id); };
+  var albums = [], password = "", dirty = false;
+
+  function msg(t, kind) { $("msg").textContent = t; $("msg").className = "msg" + (kind ? " " + kind : ""); }
+  function getToken() { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } }
+  function showConn() { $("conn").textContent = getToken() ? "Connected" : "Not connected"; }
+  $("save-token").onclick = function () { var t = $("token").value.trim(); if (!t) return; try { localStorage.setItem(TOKEN_KEY, t); } catch (e) {} $("token").value = ""; showConn(); msg("Token saved in this browser.", "ok"); };
+  $("forget-token").onclick = function () { try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} showConn(); msg("Token removed from this browser.", "ok"); };
+  showConn();
+
+  $("gate").addEventListener("submit", async function (e) {
+    e.preventDefault(); $("gate-msg").textContent = ""; $("open").disabled = true;
+    try {
+      var box = await (await fetch("../albums.enc.json?v=" + Date.now(), { cache: "no-store" })).json();
+      albums = await AlbumLock.unlock(box, $("pw").value);
+      password = $("pw").value; $("gate").hidden = true; $("editor").hidden = false; render();
+    } catch (err) { $("gate-msg").textContent = "That password didn’t work."; }
+    $("open").disabled = false;
+  });
+
+  function changed() { dirty = true; msg("Unsaved changes."); }
+  function render() {
+    var words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean), which = $("which").value;
+    var list = $("list"); list.replaceChildren();
+    var n = 0;
+    albums.forEach(function (a, i) {
+      var on = a.show !== false;
+      if (which === "on" && !on || which === "off" && on) return;
+      if (!words.every(function (w) { return a.title.toLowerCase().indexOf(w) > -1; })) return;
+      n++;
+      var li = document.createElement("li"); if (!on) li.className = "off";
+      var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on; cb.title = on ? "Shown" : "Hidden";
+      cb.onchange = function () { a.show = cb.checked; li.className = cb.checked ? "" : "off"; changed(); };
+      var t = document.createElement("span"); t.className = "t"; t.textContent = a.title;
+      if (a.note) { var note = document.createElement("span"); note.className = "note"; note.textContent = a.note; t.append(note); }
+      var c = document.createElement("span"); c.className = "n"; c.textContent = a.items ? a.items.toLocaleString() : "";
+      var link = document.createElement("a"); link.href = a.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "open";
+      var x = document.createElement("button"); x.className = "x"; x.type = "button"; x.textContent = "remove"; x.title = "Remove from the list";
+      x.onclick = function () { if (confirm("Remove “" + a.title + "” from the list? (Untick it instead to just hide it.)")) { albums.splice(i, 1); changed(); render(); } };
+      li.append(cb, t, c, link, x); list.append(li);
+    });
+    $("count").textContent = n + " of " + albums.length;
+  }
+  $("q").addEventListener("input", render); $("which").addEventListener("change", render);
+
+  $("add").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var a = { title: $("a-title").value.trim(), items: parseInt($("a-items").value, 10) || 0, show: true, url: $("a-url").value.trim() };
+    if (!/^https:\/\/(photos\.app\.goo\.gl|photos\.google\.com)\//.test(a.url)) { msg("That doesn’t look like a Google Photos link.", "err"); return; }
+    albums.unshift(a); $("add").reset(); changed(); render();
+  });
+
+  async function locked() { var p = $("newpw").value || password; return { box: await AlbumLock.lock(albums, p), pw: p }; }
+  function b64(s) { return btoa(unescape(encodeURIComponent(s))); }
+  async function gh(method, body) {
+    var r = await fetch("https://api.github.com/repos/" + REPO + "/contents/" + PATH + (method === "GET" ? "?ref=" + BRANCH : ""), {
+      method: method, cache: "no-store", body: body ? JSON.stringify(body) : undefined,
+      headers: { "Authorization": "Bearer " + getToken(), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }
+    });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(r.status === 401 ? "the token was rejected (it may have expired)" : r.status === 403 || r.status === 404 ? "the token can’t write to " + REPO : r.status === 409 ? "the file changed while saving, try again" : (j.message || "error " + r.status));
+    return j;
+  }
+  $("save").onclick = async function () {
+    if (!getToken()) { $("settings").open = true; msg("Connect to GitHub below first, or use Download.", "err"); return; }
+    $("save").disabled = true; msg("Saving…");
+    try {
+      var l = await locked(), cur = await gh("GET");
+      await gh("PUT", { message: "Update photo albums list", content: b64(JSON.stringify(l.box) + "\n"), sha: cur.sha, branch: BRANCH });
+      password = l.pw; $("newpw").value = ""; dirty = false;
+      try { if (localStorage.getItem("albums-pw")) localStorage.setItem("albums-pw", password); } catch (e) {}
+      msg("Saved. The page shows the change within a minute or two.", "ok");
+    } catch (err) { msg("Couldn’t save: " + err.message + ".", "err"); }
+    $("save").disabled = false;
+  };
+  $("download").onclick = async function () {
+    var l = await locked(), blob = new Blob([JSON.stringify(l.box) + "\n"], { type: "application/json" });
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "albums.enc.json"; a.click();
+    msg("Downloaded. Upload it to the albums-bqdffi55he folder in the repo to publish it.");
+  };
+  window.addEventListener("beforeunload", function (e) { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+})();
+</script>
+</body>
+</html>

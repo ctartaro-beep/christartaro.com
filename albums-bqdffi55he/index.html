@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#111110">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Photo Albums · Chris Tartaro</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  .gate { margin: 40px 0 72px; max-width: 420px; }
+  .gate label { display: block; font: 400 .75rem/1 var(--mono); letter-spacing: .1em; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; }
+  .field-in {
+    width: 100%; padding: 10px 14px;
+    background: var(--surface); color: var(--fg); border: 1px solid var(--rule); border-radius: 6px;
+    font: 400 1rem/1.3 var(--body);
+  }
+  .field-in:focus { outline: none; border-color: var(--tally); }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .btn { padding: 9px 18px; background: var(--surface); color: var(--fg); border: 1px solid var(--rule); border-radius: 6px; font: 500 .95rem/1 var(--body); cursor: pointer; }
+  .btn:hover { border-color: var(--tally); }
+  .check { color: var(--muted); font-size: .9rem; display: flex; gap: 8px; align-items: center; }
+  .err { color: var(--tally); font-size: .9rem; min-height: 1.4em; margin-top: 12px; }
+  .tools { margin: 32px 0 8px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .tools .field-in { flex: 1 1 260px; max-width: 420px; }
+  .count, .lockbtn { font: 400 .75rem/1 var(--mono); letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
+  .lockbtn { background: none; border: 0; cursor: pointer; padding: 0; margin-left: auto; }
+  .lockbtn:hover { color: var(--fg); }
+  .albums { list-style: none; margin: 16px 0 72px; padding: 0; border-top: 1px solid var(--rule); }
+  .albums li { border-bottom: 1px solid var(--rule); }
+  .albums a { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 14px 4px; text-decoration: none; }
+  .albums a:hover .t, .albums a:focus-visible .t { color: var(--tally); }
+  .albums .t { font: 500 1.05rem/1.35 var(--body); }
+  .albums .n { font: 400 .75rem/1 var(--mono); color: var(--muted); white-space: nowrap; }
+  .empty { color: var(--muted); padding: 24px 4px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <a class="name" href="../">Chris Tartaro</a>
+    <p class="role">Photo Albums</p>
+  </div>
+</header>
+<main class="wrap">
+  <form class="gate" id="gate">
+    <label for="pw">Password</label>
+    <input class="field-in" id="pw" type="password" autocomplete="current-password" required autofocus>
+    <div class="row">
+      <button class="btn" type="submit" id="open">Open</button>
+      <span class="check"><input type="checkbox" id="remember"><label for="remember" style="all:unset;cursor:pointer">Remember on this device</label></span>
+    </div>
+    <p class="err" id="err" role="alert"></p>
+  </form>
+
+  <div id="view" hidden>
+    <div class="tools">
+      <input class="field-in" id="q" type="search" placeholder="Search albums" aria-label="Search albums" autocomplete="off">
+      <span class="count" id="count"></span>
+      <button class="lockbtn" type="button" id="lock">Lock</button>
+    </div>
+    <ul class="albums" id="list"></ul>
+  </div>
+</main>
+<script src="crypt.js"></script>
+<script>
+(function () {
+  "use strict";
+  var KEY = "albums-pw";
+  var $ = function (id) { return document.getElementById(id); };
+  var albums = [];
+  var box = fetch("albums.enc.json?v=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); });
+
+  async function open(pw, remember) {
+    $("err").textContent = ""; $("open").disabled = true; $("open").textContent = "Opening…";
+    try {
+      var all = await AlbumLock.unlock(await box, pw);
+      albums = all.filter(function (a) { return a.show !== false && a.url; });
+      try { remember ? localStorage.setItem(KEY, pw) : localStorage.removeItem(KEY); } catch (e) {}
+      $("gate").hidden = true; $("view").hidden = false; render(); $("q").focus();
+    } catch (e) {
+      try { localStorage.removeItem(KEY); } catch (x) {}
+      $("err").textContent = "That password didn’t work.";
+    } finally { $("open").disabled = false; $("open").textContent = "Open"; }
+  }
+  function render() {
+    var words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
+    var shown = albums.filter(function (a) { return words.every(function (w) { return a.title.toLowerCase().indexOf(w) > -1; }); });
+    $("list").replaceChildren.apply($("list"), shown.map(function (a) {
+      var li = document.createElement("li"), link = document.createElement("a");
+      link.href = a.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      var t = document.createElement("span"); t.className = "t"; t.textContent = a.title;
+      var n = document.createElement("span"); n.className = "n";
+      n.textContent = a.items ? a.items.toLocaleString() + (a.items === 1 ? " photo" : " photos") : "";
+      link.append(t, n); li.append(link); return li;
+    }));
+    if (!shown.length) { var li = document.createElement("li"); li.className = "empty"; li.textContent = "No albums match."; $("list").append(li); }
+    $("count").textContent = shown.length + (shown.length === 1 ? " album" : " albums");
+  }
+  $("gate").addEventListener("submit", function (e) { e.preventDefault(); open($("pw").value, $("remember").checked); });
+  $("q").addEventListener("input", render);
+  $("lock").onclick = function () { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); };
+  var saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {}
+  if (saved) { $("remember").checked = true; open(saved, true); }
+})();
+</script>
+</body>
+</html>
