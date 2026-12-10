@@ -35,11 +35,21 @@
     var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, k, unb64(box.data));
     return JSON.parse(dec.decode(pt)).items;
   }
-  // The unlocked data is either a plain list (older files) or { albums: [...], coversKey }.
-  function albumsOf(data) { return Array.isArray(data) ? data : (data && data.albums) || []; }
+  // The unlocked data is a list of albums. Its first entry may be a settings entry
+  // ({ _meta: true, coversKey }) that pages built before the pictures skip, since it
+  // is hidden and has no link. An object { albums, coversKey } is also accepted.
+  function albumsOf(data) {
+    if (Array.isArray(data)) return data.filter(function (a) { return !(a && a._meta); });
+    return (data && data.albums) || [];
+  }
+  function settingsOf(data) {
+    if (Array.isArray(data)) { for (var i = 0; i < data.length; i++) if (data[i] && data[i]._meta) return data[i]; return {}; }
+    return data || {};
+  }
   function withAlbums(data, albums) {
-    if (Array.isArray(data) || !data) return albums;
+    if (!data) return albums;
+    if (Array.isArray(data)) { var m = data.filter(function (a) { return a && a._meta; }); return m.concat(albums); }
     var out = {}; for (var k in data) out[k] = data[k]; out.albums = albums; return out;
   }
-  root.AlbumLock = { lock: lock, unlock: unlock, openCovers: openCovers, albumsOf: albumsOf, withAlbums: withAlbums, unb64: unb64 };
+  root.AlbumLock = { lock: lock, unlock: unlock, openCovers: openCovers, albumsOf: albumsOf, settingsOf: settingsOf, withAlbums: withAlbums, unb64: unb64 };
 })(typeof window !== "undefined" ? window : globalThis);

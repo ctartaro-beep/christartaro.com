@@ -75,7 +75,7 @@
     <ul class="albums" id="list"></ul>
   </div>
 </main>
-<script src="crypt.js?v=2"></script>
+<script src="crypt.js?v=3"></script>
 <script>
 (function () {
   "use strict";
@@ -93,7 +93,7 @@
       albums = AlbumLock.albumsOf(data).filter(function (a) { return a.show !== false && a.url; });
       try { remember ? localStorage.setItem(KEY, pw) : localStorage.removeItem(KEY); } catch (e) {}
       $("gate").hidden = true; $("view").hidden = false; render(); $("q").focus();
-      if (data && data.coversKey) loadCovers(data.coversKey);
+      var key = AlbumLock.settingsOf(data).coversKey; if (key) loadCovers(key);
     } catch (e) {
       try { localStorage.removeItem(KEY); } catch (x) {}
       $("err").textContent = "That password didn’t work.";
