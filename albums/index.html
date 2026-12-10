@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#111110">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Photo Albums · Chris Tartaro</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  .gate { margin: 40px 0 72px; max-width: 420px; }
+  .gate label { display: block; font: 400 .75rem/1 var(--mono); letter-spacing: .1em; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; }
+  .field-in {
+    width: 100%; padding: 10px 14px;
+    background: var(--surface); color: var(--fg); border: 1px solid var(--rule); border-radius: 6px;
+    font: 400 1rem/1.3 var(--body);
+  }
+  .field-in:focus { outline: none; border-color: var(--tally); }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .btn { padding: 9px 18px; background: var(--surface); color: var(--fg); border: 1px solid var(--rule); border-radius: 6px; font: 500 .95rem/1 var(--body); cursor: pointer; }
+  .btn:hover { border-color: var(--tally); }
+  .check { color: var(--muted); font-size: .9rem; display: flex; gap: 8px; align-items: center; }
+  .err { color: var(--tally); font-size: .9rem; min-height: 1.4em; margin-top: 12px; }
+  .tools { margin: 32px 0 8px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .tools .field-in { flex: 1 1 260px; max-width: 420px; }
+  .count, .lockbtn { font: 400 .75rem/1 var(--mono); letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
+  .lockbtn { background: none; border: 0; cursor: pointer; padding: 0; margin-left: auto; }
+  .lockbtn:hover { color: var(--fg); }
+  .tools .sort { flex: 0 0 auto; width: auto; padding-right: 32px; }
+  .albums { list-style: none; margin: 20px 0 72px; padding: 0; display: grid; gap: 22px 16px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .albums a { display: block; text-decoration: none; }
+  .albums .pic { display: block; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: var(--surface); border: 1px solid var(--rule); }
+  .albums .pic img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .2s; }
+  .albums a:hover .pic, .albums a:focus-visible .pic { border-color: var(--tally); }
+  .albums a:hover .t, .albums a:focus-visible .t { color: var(--tally); }
+  .albums .t { display: block; margin-top: 9px; font: 500 .98rem/1.3 var(--body); overflow-wrap: anywhere; }
+  .albums .n { display: block; margin-top: 5px; font: 400 .72rem/1.3 var(--mono); color: var(--muted); }
+  @media (max-width: 420px) { .albums { grid-template-columns: repeat(2, 1fr); gap: 18px 12px; } }
+  .empty { color: var(--muted); padding: 24px 4px; grid-column: 1 / -1; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <a class="name" href="../">Chris Tartaro</a>
+    <p class="role">Photo Albums</p>
+  </div>
+</header>
+<main class="wrap">
+  <form class="gate" id="gate">
+    <label for="pw">Password</label>
+    <input class="field-in" id="pw" type="password" autocomplete="current-password" required autofocus>
+    <div class="row">
+      <button class="btn" type="submit" id="open">Open</button>
+      <span class="check"><input type="checkbox" id="remember"><label for="remember" style="all:unset;cursor:pointer">Remember on this device</label></span>
+    </div>
+    <p class="err" id="err" role="alert"></p>
+  </form>
+
+  <div id="view" hidden>
+    <div class="tools">
+      <input class="field-in" id="q" type="search" placeholder="Search albums" aria-label="Search albums" autocomplete="off">
+      <select class="field-in sort" id="sort" aria-label="Sort albums">
+        <option value="new">Newest first</option>
+        <option value="old">Oldest first</option>
+        <option value="title">A to Z</option>
+      </select>
+      <span class="count" id="count"></span>
+      <button class="lockbtn" type="button" id="lock">Lock</button>
+    </div>
+    <ul class="albums" id="list"></ul>
+  </div>
+</main>
+<script src="crypt.js?v=3"></script>
+<script>
+(function () {
+  "use strict";
+  var KEY = "albums-pw", SORT_KEY = "albums-sort";
+  var $ = function (id) { return document.getElementById(id); };
+  var albums = [], covers = {};
+  var box = fetch("albums.enc.json?v=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); });
+  var month = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
+  var day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+  async function open(pw, remember) {
+    $("err").textContent = ""; $("open").disabled = true; $("open").textContent = "Opening…";
+    try {
+      var data = await AlbumLock.unlock(await box, pw);
+      albums = AlbumLock.albumsOf(data).filter(function (a) { return a.show !== false && a.url; });
+      try { remember ? localStorage.setItem(KEY, pw) : localStorage.removeItem(KEY); } catch (e) {}
+      $("gate").hidden = true; $("view").hidden = false; render(); $("q").focus();
+      var key = AlbumLock.settingsOf(data).coversKey; if (key) loadCovers(key);
+    } catch (e) {
+      try { localStorage.removeItem(KEY); } catch (x) {}
+      $("err").textContent = "That password didn’t work.";
+    } finally { $("open").disabled = false; $("open").textContent = "Open"; }
+  }
+  async function loadCovers(k) {
+    try {
+      var b = await (await fetch("covers.enc.json")).json();
+      var items = await AlbumLock.openCovers(b, k);
+      Object.keys(items).forEach(function (h) {
+        if (items[h] && items[h].i) covers[h] = URL.createObjectURL(new Blob([AlbumLock.unb64(items[h].i)], { type: "image/webp" }));
+      });
+      document.querySelectorAll("img[data-h]").forEach(function (img) { var u = covers[img.dataset.h]; if (u) { img.src = u; img.style.opacity = 1; } });
+    } catch (e) { /* the list still works without pictures */ }
+  }
+  function sorted(list) {
+    var how = $("sort").value, by = function (f, dir) { return function (a, b) { var x = f(a), y = f(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); }; };
+    var date = function (a) { return a.taken || a.created || null; };
+    var cmp = how === "new" ? by(date, -1)
+      : how === "old" ? by(date, 1)
+      : function (a, b) { return a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }); };
+    return list.slice().sort(cmp);
+  }
+  // When the photos were taken: "Jun 2026", or "2008 to 2026" for an album that spans years.
+  function when(a) {
+    if (!a.taken) return a.created ? "Added " + day.format(a.created) : "";
+    var s = new Date(a.taken), e = a.takenEnd ? new Date(a.takenEnd) : s;
+    if (e.getFullYear() !== s.getFullYear()) return s.getFullYear() + " to " + e.getFullYear();
+    return month.format(s);
+  }
+  function render() {
+    var words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
+    var shown = sorted(albums.filter(function (a) { return words.every(function (w) { return a.title.toLowerCase().indexOf(w) > -1; }); }));
+    $("list").replaceChildren.apply($("list"), shown.map(function (a) {
+      var li = document.createElement("li"), link = document.createElement("a");
+      link.href = a.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      var pic = document.createElement("span"); pic.className = "pic";
+      var img = document.createElement("img"); img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+      if (a.h) { img.dataset.h = a.h; if (covers[a.h]) img.src = covers[a.h]; else img.style.opacity = 0; } else img.style.opacity = 0;
+      pic.append(img);
+      var t = document.createElement("span"); t.className = "t"; t.textContent = a.title;
+      var n = document.createElement("span"); n.className = "n";
+      var bits = [];
+      if (a.items) bits.push(a.items.toLocaleString() + (a.items === 1 ? " photo" : " photos"));
+      var w = when(a); if (w) bits.push(w);
+      n.textContent = bits.join(" · ");
+      link.append(pic, t, n); li.append(link); return li;
+    }));
+    if (!shown.length) { var li = document.createElement("li"); li.className = "empty"; li.textContent = "No albums match."; $("list").append(li); }
+    $("count").textContent = shown.length + (shown.length === 1 ? " album" : " albums");
+  }
+  try { var s = localStorage.getItem(SORT_KEY); if (s && $("sort").querySelector('option[value="' + s + '"]')) $("sort").value = s; } catch (e) {}
+  $("gate").addEventListener("submit", function (e) { e.preventDefault(); open($("pw").value, $("remember").checked); });
+  $("q").addEventListener("input", render);
+  $("sort").addEventListener("change", function () { try { localStorage.setItem(SORT_KEY, $("sort").value); } catch (e) {} render(); });
+  $("lock").onclick = function () { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); };
+  var saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {}
+  if (saved) { $("remember").checked = true; open(saved, true); }
+})();
+</script>
+</body>
+</html>
