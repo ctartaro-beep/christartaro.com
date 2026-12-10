@@ -28,5 +28,18 @@
     var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, k, unb64(box.data));
     return JSON.parse(dec.decode(pt));
   }
-  root.AlbumLock = { lock: lock, unlock: unlock };
+  // The cover pictures live in covers.enc.json, locked with a random key that is
+  // kept inside the password-locked list, so they open only after the password.
+  async function openCovers(box, rawKey) {
+    var k = await crypto.subtle.importKey("raw", unb64(rawKey), "AES-GCM", false, ["decrypt"]);
+    var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, k, unb64(box.data));
+    return JSON.parse(dec.decode(pt)).items;
+  }
+  // The unlocked data is either a plain list (older files) or { albums: [...], coversKey }.
+  function albumsOf(data) { return Array.isArray(data) ? data : (data && data.albums) || []; }
+  function withAlbums(data, albums) {
+    if (Array.isArray(data) || !data) return albums;
+    var out = {}; for (var k in data) out[k] = data[k]; out.albums = albums; return out;
+  }
+  root.AlbumLock = { lock: lock, unlock: unlock, openCovers: openCovers, albumsOf: albumsOf, withAlbums: withAlbums, unb64: unb64 };
 })(typeof window !== "undefined" ? window : globalThis);

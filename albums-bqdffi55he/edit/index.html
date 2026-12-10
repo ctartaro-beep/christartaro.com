@@ -108,7 +108,7 @@
   "use strict";
   var REPO = "ctartaro-beep/christartaro.com", PATH = "albums-bqdffi55he/albums.enc.json", BRANCH = "main", TOKEN_KEY = "memoir-gh-token";
   var $ = function (id) { return document.getElementById(id); };
-  var albums = [], password = "", dirty = false;
+  var albums = [], data = null, password = "", dirty = false;
 
   function msg(t, kind) { $("msg").textContent = t; $("msg").className = "msg" + (kind ? " " + kind : ""); }
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } }
@@ -121,7 +121,7 @@
     e.preventDefault(); $("gate-msg").textContent = ""; $("open").disabled = true;
     try {
       var box = await (await fetch("../albums.enc.json?v=" + Date.now(), { cache: "no-store" })).json();
-      albums = await AlbumLock.unlock(box, $("pw").value);
+      data = await AlbumLock.unlock(box, $("pw").value); albums = AlbumLock.albumsOf(data);
       password = $("pw").value; $("gate").hidden = true; $("editor").hidden = false; render();
     } catch (err) { $("gate-msg").textContent = "That password didn’t work."; }
     $("open").disabled = false;
@@ -152,14 +152,16 @@
   }
   $("q").addEventListener("input", render); $("which").addEventListener("change", render);
 
-  $("add").addEventListener("submit", function (e) {
+  $("add").addEventListener("submit", async function (e) {
     e.preventDefault();
-    var a = { title: $("a-title").value.trim(), items: parseInt($("a-items").value, 10) || 0, show: true, url: $("a-url").value.trim() };
+    var a = { title: $("a-title").value.trim(), items: parseInt($("a-items").value, 10) || 0, show: true, url: $("a-url").value.trim(), created: Date.now() };
     if (!/^https:\/\/(photos\.app\.goo\.gl|photos\.google\.com)\//.test(a.url)) { msg("That doesn’t look like a Google Photos link.", "err"); return; }
+    var id = (a.url.match(/\/share\/([^?\/]+)/) || [])[1];
+    if (id) { var d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id))); a.h = Array.from(d).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("").slice(0, 8); }
     albums.unshift(a); $("add").reset(); changed(); render();
   });
 
-  async function locked() { var p = $("newpw").value || password; return { box: await AlbumLock.lock(albums, p), pw: p }; }
+  async function locked() { var p = $("newpw").value || password; return { box: await AlbumLock.lock(AlbumLock.withAlbums(data, albums), p), pw: p }; }
   function b64(s) { return btoa(unescape(encodeURIComponent(s))); }
   async function gh(method, body) {
     var r = await fetch("https://api.github.com/repos/" + REPO + "/contents/" + PATH + (method === "GET" ? "?ref=" + BRANCH : ""), {
