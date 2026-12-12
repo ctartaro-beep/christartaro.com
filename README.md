@@ -49,3 +49,4 @@ Then open http://localhost:8000.
 2. Add a `CNAME` file containing `christartaro.com` (or set the custom domain in Settings → Pages), then tick **Enforce HTTPS**.
 3. In your GitHub account settings → Pages, verify the domain (protects against takeover).
 4. At the domain registrar, point DNS at GitHub Pages: four `A` records for `@` (185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153) and a `CNAME` for `www` to `<username>.github.io`.
+- Album covers: the editor at `/albums/edit/` can turn on automatic covers. On save it seals the links of albums without a cover to the public key in `albums/covers-pub.json` and writes `albums/covers-queue.enc.json`. The `Album covers` workflow (`.github/workflows/album-covers.yml`) opens that with the `COVERS_KEY` repository secret, fetches each cover from the album's public share page and adds it to `albums/covers.enc.json`. Its logs print counts only, because they're public.

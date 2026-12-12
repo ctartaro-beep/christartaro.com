@@ -1,0 +1,44 @@
+# Adds cover pictures for photo albums that don't have one yet.
+# The albums editor writes albums/covers-queue.enc.json, sealed to the public key in
+# albums/covers-pub.json. This job opens it with the COVERS_KEY secret, fetches each
+# album's cover from its public share page, and adds it to albums/covers.enc.json.
+# It never prints album links or names, because this repo's logs are public.
+name: Album covers
+on:
+  push:
+    branches: [main]
+    paths: [albums/covers-queue.enc.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: album-covers
+  cancel-in-progress: false
+jobs:
+  covers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install image tools
+        run: mkdir -p /tmp/covers-tools && cd /tmp/covers-tools && npm init -y >/dev/null && npm install --silent sharp@0.33.5
+      - name: Fetch missing covers
+        env:
+          COVERS_KEY: ${{ secrets.COVERS_KEY }}
+          NODE_PATH: /tmp/covers-tools/node_modules
+        run: node .github/scripts/album-covers.cjs
+      - name: Publish
+        run: |
+          if git diff --quiet -- albums; then echo "Nothing new to publish."; exit 0; fi
+          git config user.name "Album covers"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add albums/covers.enc.json albums/covers-queue.enc.json
+          git commit -m "Add album cover pictures"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          curl -s -o /dev/null -w "Pages build request: %{http_code}\n" -X POST \
+            -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pages/builds" || true

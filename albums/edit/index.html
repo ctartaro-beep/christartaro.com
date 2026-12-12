@@ -88,6 +88,28 @@
       <div class="row"><input class="field-in grow" id="newpw2" type="password" autocomplete="new-password" placeholder="Type the new password again"></div>
     </details>
 
+    <details id="covers">
+      <summary>Automatic covers · <span id="cov-state">Off</span></summary>
+      <p class="hint" id="cov-missing"></p>
+      <div id="cov-on" hidden>
+        <p class="hint">When you save, albums without a cover are sent to a small job on GitHub, which adds their covers a few minutes later.</p>
+        <button class="btn" type="button" id="cov-redo">Set up again</button>
+      </div>
+      <div id="cov-off">
+        <p class="hint">One-time setup: this makes a private key in your browser, which you keep as a hidden secret in your GitHub repo. The cover job uses it to read the links of albums that need a cover.</p>
+        <button class="btn" type="button" id="cov-setup">Set up automatic covers</button>
+      </div>
+      <div id="cov-steps" hidden>
+        <ol>
+          <li>Copy this key: <button class="btn" type="button" id="cov-copy">Copy key</button></li>
+          <li><textarea class="field-in grow" id="cov-key" rows="3" readonly spellcheck="false" style="width:100%;font:400 .7rem/1.3 var(--mono)"></textarea></li>
+          <li>Open <a href="https://github.com/ctartaro-beep/christartaro.com/settings/secrets/actions/new" target="_blank" rel="noopener">GitHub → New repository secret</a>. Name it <b>COVERS_KEY</b>, paste the key, and press Add secret.</li>
+          <li>Come back and press <button class="btn primary" type="button" id="cov-done">I added the secret</button></li>
+        </ol>
+        <p class="hint">The key isn’t kept anywhere else. If you lose it, press Set up again.</p>
+      </div>
+    </details>
+
     <details id="settings">
       <summary>Connection to GitHub · <span id="conn">Not connected</span></summary>
       <p class="hint">Saving writes the locked list to the site. It needs a GitHub access token, stored only in this browser. If you already set one up for the Musical Memoir add form, it works here too.</p>
@@ -114,7 +136,7 @@
 <script>
 (function () {
   "use strict";
-  var REPO = "ctartaro-beep/christartaro.com", PATH = "albums/albums.enc.json", BRANCH = "main", TOKEN_KEY = "memoir-gh-token";
+  var REPO = "ctartaro-beep/christartaro.com", PATH = "albums/albums.enc.json", QUEUE = "albums/covers-queue.enc.json", PUBPATH = "albums/covers-pub.json", BRANCH = "main", TOKEN_KEY = "memoir-gh-token";
   var $ = function (id) { return document.getElementById(id); };
   var albums = [], data = null, password = "", dirty = false;
 
@@ -130,11 +152,18 @@
     try {
       var box = await (await fetch("../albums.enc.json?v=" + Date.now(), { cache: "no-store" })).json();
       data = await AlbumLock.unlock(box, $("pw").value); albums = AlbumLock.albumsOf(data);
-      password = $("pw").value; $("gate").hidden = true; $("editor").hidden = false; render();
+      password = $("pw").value; $("gate").hidden = true; $("editor").hidden = false; render(); loadCoverState();
     } catch (err) { $("gate-msg").textContent = "That password didn’t work."; }
     $("open").disabled = false;
   });
 
+  // The cover pictures are matched to albums by a short hash of the album's share id
+  // (or of the whole link for short photos.app.goo.gl links).
+  async function hashOf(url) {
+    var id = (url.match(/\/share\/([^?\/]+)/) || [])[1] || url;
+    var d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id)));
+    return Array.from(d).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("").slice(0, 8);
+  }
   function changed() { dirty = true; msg("Unsaved changes."); }
   function render() {
     var words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -167,8 +196,7 @@
     e.preventDefault();
     var a = { title: $("a-title").value.trim(), items: parseInt($("a-items").value, 10) || 0, show: true, url: $("a-url").value.trim(), created: Date.now() };
     if (!/^https:\/\/(photos\.app\.goo\.gl|photos\.google\.com)\//.test(a.url)) { msg("That doesn’t look like a Google Photos link.", "err"); return; }
-    var id = (a.url.match(/\/share\/([^?\/]+)/) || [])[1];
-    if (id) { var d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id))); a.h = Array.from(d).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("").slice(0, 8); }
+    a.h = await hashOf(a.url);
     albums.unshift(a); $("add").reset(); changed(); render();
   });
 
@@ -179,15 +207,80 @@
     }
     var p = n || password; return { box: await AlbumLock.lock(AlbumLock.withAlbums(data, albums), p), pw: p }; }
   function b64(s) { return btoa(unescape(encodeURIComponent(s))); }
-  async function gh(method, body) {
-    var r = await fetch("https://api.github.com/repos/" + REPO + "/contents/" + PATH + (method === "GET" ? "?ref=" + BRANCH : ""), {
+  async function gh(method, body, path) {
+    var r = await fetch("https://api.github.com/repos/" + REPO + "/contents/" + (path || PATH) + (method === "GET" ? "?ref=" + BRANCH : ""), {
       method: method, cache: "no-store", body: body ? JSON.stringify(body) : undefined,
       headers: { "Authorization": "Bearer " + getToken(), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }
     });
     var j = await r.json().catch(function () { return {}; });
+    if (!r.ok && method === "GET" && r.status === 404 && path) return {};
     if (!r.ok) throw new Error(r.status === 401 ? "the token was rejected (it may have expired)" : r.status === 403 || r.status === 404 ? "the token can’t write to " + REPO : r.status === 409 ? "the file changed while saving, try again" : (j.message || "error " + r.status));
     return j;
   }
+  // Automatic covers: albums without a cover are sealed to the cover job's public key
+  // (covers-pub.json) and written to covers-queue.enc.json. A GitHub job opens that with
+  // its COVERS_KEY secret, fetches each cover and adds it to covers.enc.json.
+  var pubKey = null, haveCover = {};
+  function ub64(buf) { var s = "", a = new Uint8Array(buf); for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+  function coversKey() { return AlbumLock.settingsOf(data).coversKey; }
+  async function loadCoverState() {
+    try { var r = await fetch("../covers-pub.json?x=" + Date.now(), { cache: "no-store" }); pubKey = r.ok ? await r.json() : null; } catch (e) { pubKey = null; }
+    try {
+      var k = coversKey();
+      if (k) { var items = await AlbumLock.openCovers(await (await fetch("../covers.enc.json?x=" + Date.now(), { cache: "no-store" })).json(), k); Object.keys(items).forEach(function (h) { if (items[h] && items[h].i) haveCover[h] = true; }); }
+    } catch (e) {}
+    showCoverState();
+  }
+  function missingCovers() { return albums.filter(function (a) { return a.url && (!a.h || !haveCover[a.h]); }); }
+  function showCoverState() {
+    var n = missingCovers().length;
+    $("cov-state").textContent = pubKey ? "On" : "Off";
+    $("cov-on").hidden = !pubKey; $("cov-off").hidden = !!pubKey;
+    $("cov-missing").textContent = n ? n + (n === 1 ? " album has" : " albums have") + " no cover yet." : "Every album has a cover.";
+  }
+  async function queueCovers() {
+    if (!pubKey || !coversKey()) return 0;
+    var todo = missingCovers();
+    for (var i = 0; i < todo.length; i++) if (!todo[i].h) todo[i].h = await hashOf(todo[i].url);
+    if (!todo.length) return 0;
+    var pub = await crypto.subtle.importKey("jwk", pubKey, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    var eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    var bits = await crypto.subtle.deriveBits({ name: "ECDH", public: pub }, eph.privateKey, 256);
+    var k = await crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", bits), "AES-GCM", false, ["encrypt"]);
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var body = JSON.stringify({ coversKey: coversKey(), items: todo.map(function (a) { return { h: a.h, url: a.url }; }) });
+    var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, new TextEncoder().encode(body));
+    var epk = await crypto.subtle.exportKey("jwk", eph.publicKey);
+    var box = { v: 1, epk: { kty: epk.kty, crv: epk.crv, x: epk.x, y: epk.y }, iv: ub64(iv), data: ub64(ct), at: new Date().toISOString() };
+    var cur = await gh("GET", null, QUEUE);
+    await gh("PUT", { message: "Request album cover pictures", content: b64(JSON.stringify(box) + "\n"), sha: cur.sha, branch: BRANCH }, QUEUE);
+    return todo.length;
+  }
+  var newPriv = null;
+  $("cov-setup").onclick = $("cov-redo").onclick = async function () {
+    var kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    var jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+    newPriv = { pub: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } };
+    $("cov-key").value = btoa(JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, d: jwk.d }));
+    $("cov-steps").hidden = false; $("cov-key").select();
+  };
+  $("cov-copy").onclick = async function () {
+    try { await navigator.clipboard.writeText($("cov-key").value); $("cov-copy").textContent = "Copied"; } catch (e) { $("cov-key").select(); document.execCommand("copy"); $("cov-copy").textContent = "Copied"; }
+  };
+  $("cov-done").onclick = async function () {
+    if (!newPriv) return;
+    if (!getToken()) { $("settings").open = true; msg("Connect to GitHub below first.", "err"); return; }
+    $("cov-done").disabled = true; msg("Turning on automatic covers…");
+    try {
+      var cur = await gh("GET", null, PUBPATH);
+      await gh("PUT", { message: "Turn on automatic album covers", content: b64(JSON.stringify(newPriv.pub) + "\n"), sha: cur.sha, branch: BRANCH }, PUBPATH);
+      pubKey = newPriv.pub; newPriv = null; $("cov-key").value = ""; $("cov-steps").hidden = true; showCoverState();
+      var q = await queueCovers();
+      msg("Automatic covers are on." + (q ? " Covers for " + q + (q === 1 ? " album" : " albums") + " should appear in a few minutes." : ""), "ok");
+    } catch (err) { msg("Couldn’t turn it on: " + err.message + ".", "err"); }
+    $("cov-done").disabled = false;
+  };
+
   $("save").onclick = async function () {
     if (!getToken()) { $("settings").open = true; msg("Connect to GitHub below first, or use Download.", "err"); return; }
     $("save").disabled = true; msg("Saving…");
@@ -196,7 +289,8 @@
       await gh("PUT", { message: "Update photo albums list", content: b64(JSON.stringify(l.box) + "\n"), sha: cur.sha, branch: BRANCH });
       password = l.pw; $("newpw").value = ""; $("newpw2").value = ""; dirty = false;
       try { if (localStorage.getItem("albums-pw")) localStorage.setItem("albums-pw", password); } catch (e) {}
-      msg("Saved. The page shows the change within a minute or two.", "ok");
+      var q = 0; try { q = await queueCovers(); } catch (e) { q = -1; }
+      msg("Saved. The page shows the change within a minute or two." + (q > 0 ? " Cover pictures for " + q + (q === 1 ? " album" : " albums") + " follow a few minutes later." : q < 0 ? " Cover pictures couldn’t be requested this time." : ""), "ok");
     } catch (err) {
       if (/rejected|can’t write/.test(err.message)) { $("settings").open = true; msg("Couldn’t save: " + err.message + ". Make a new token with the steps below and save it, then press Save again. Your changes are still here.", "err"); }
       else msg("Couldn’t save: " + err.message + ".", "err");
