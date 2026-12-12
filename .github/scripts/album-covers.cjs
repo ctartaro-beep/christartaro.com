@@ -27,10 +27,28 @@ function coverUrl(html) {
   return u.replace(/=[^\/=]*$/, "") + "=w320-h320-c";
 }
 
+// Link-preview crawlers get the og:image tag even when a browser-like request gets a
+// page that builds itself with scripts, so try a few kinds of request in turn.
+const AGENTS = [UA, "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)", "Twitterbot/1.0"];
+const notes = []; // non-identifying details for the log: hosts, sizes, flags
+
+async function pageCover(url, agent) {
+  let page = await fetch(url, { redirect: "follow", headers: { "User-Agent": agent, "Accept-Language": "en-US,en;q=0.9", "Accept": "text/html,application/xhtml+xml" } });
+  let html = page.ok ? await page.text() : "";
+  // Short links can land on a page that only points to the album, with no redirect.
+  if (page.ok && !coverUrl(html)) {
+    const m = html.match(/https:\/\/photos\.google\.com\/share\/[A-Za-z0-9_\-]+(?:\?key=[A-Za-z0-9_\-]+)?/);
+    if (m && m[0] !== url) { page = await fetch(m[0], { redirect: "follow", headers: { "User-Agent": agent, "Accept-Language": "en-US,en;q=0.9" } }); html = page.ok ? await page.text() : ""; }
+  }
+  const host = (() => { try { return new URL(page.url).host; } catch (e) { return "?"; } })();
+  const src = page.ok ? coverUrl(html) : null;
+  notes.push({ agent: agent.split(/[ \/]/)[0], host, status: page.status, size: html.length, ogImage: /og:image/i.test(html), lh3: (html.match(/lh3\.googleusercontent\.com/g) || []).length, found: !!src });
+  return src;
+}
+
 async function getCover(url) {
-  const page = await fetch(url, { redirect: "follow", headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9" } });
-  if (!page.ok) throw new Error("page " + page.status);
-  const src = coverUrl(await page.text());
+  let src = null;
+  for (const a of AGENTS) { src = await pageCover(url, a).catch((e) => { notes.push({ error: String(e.message).replace(/https?:\S+/g, "[link]") }); return null; }); if (src) break; }
   if (!src) throw new Error("no cover on page");
   const img = await fetch(src, { headers: { "User-Agent": UA } });
   if (!img.ok) throw new Error("image " + img.status);
@@ -67,5 +85,6 @@ async function getCover(url) {
   }
   if (!failed) fs.writeFileSync(qPath, JSON.stringify({ v: 1, done: new Date().toISOString() }) + "\n");
   console.log(`Covers added: ${added}. Already had one: ${skipped}. Failed: ${failed}.`, failed ? JSON.stringify(reasons) : "");
+  for (const n of notes) console.log("Request:", JSON.stringify(n));
   if (failed && !added) process.exitCode = 1;
 })().catch((e) => { console.log("Cover job failed:", String(e.message).replace(/https?:\S+/g, "[link]")); process.exitCode = 1; });
