@@ -40,6 +40,9 @@
   .albums .n { display: block; margin-top: 5px; font: 400 .72rem/1.3 var(--mono); color: var(--muted); }
   @media (max-width: 420px) { .albums { grid-template-columns: repeat(2, 1fr); gap: 18px 12px; } }
   .empty { color: var(--muted); padding: 24px 4px; grid-column: 1 / -1; }
+  .editlink { margin: 48px 0 24px; padding-top: 16px; border-top: 1px solid var(--rule); font: 400 .75rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .editlink a { color: var(--muted); text-decoration: none; }
+  .editlink a:hover { color: var(--tally); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -73,6 +76,7 @@
       <button class="lockbtn" type="button" id="lock">Lock</button>
     </div>
     <ul class="albums" id="list"></ul>
+    <p class="editlink"><a href="edit/">Edit albums</a></p>
   </div>
 </main>
 <script src="crypt.js?v=3"></script>

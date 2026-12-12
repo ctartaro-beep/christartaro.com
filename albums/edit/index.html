@@ -34,6 +34,8 @@
   .list .note { display: block; margin-top: 3px; }
   .list a, .x { font: 400 .72rem/1 var(--mono); color: var(--muted); text-decoration: none; background: none; border: 0; cursor: pointer; padding: 4px; }
   .list a:hover, .x:hover { color: var(--tally); }
+  .hiddenbox { margin-top: 20px; }
+  .hiddenbox summary { cursor: pointer; font: 400 .8rem/1.4 var(--mono); color: var(--muted); }
   .list input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--tally); }
   details { margin-top: 40px; color: var(--muted); }
   details summary { cursor: pointer; font: 400 .75rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
@@ -67,13 +69,17 @@
     </form>
 
     <h2>Albums</h2>
-    <p class="hint">Untick an album to hide it from the page without deleting it. Albums without link sharing only open for you, so they start hidden.</p>
+    <p class="hint">Untick an album to hide it from the page without deleting it. It moves to Hidden albums below the list.</p>
     <div class="row">
       <input class="field-in grow" id="q" type="search" placeholder="Search" autocomplete="off">
-      <select class="field-in" id="which"><option value="all">All</option><option value="on">Shown</option><option value="off">Hidden</option></select>
       <span class="n" id="count" style="font:400 .75rem/1 var(--mono);color:var(--muted)"></span>
     </div>
     <ul class="list" id="list"></ul>
+    <details class="hiddenbox" id="hiddenbox">
+      <summary>Hidden albums · <span id="hcount">0</span></summary>
+      <p class="hint">These stay in the locked list but don’t show on the page. Tick one to show it again.</p>
+      <ul class="list" id="hlist"></ul>
+    </details>
 
     <details>
       <summary>Change password</summary>
@@ -131,28 +137,31 @@
 
   function changed() { dirty = true; msg("Unsaved changes."); }
   function render() {
-    var words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean), which = $("which").value;
-    var list = $("list"); list.replaceChildren();
-    var n = 0;
+    var words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
+    var list = $("list"), hlist = $("hlist"); list.replaceChildren(); hlist.replaceChildren();
+    var n = 0, h = 0, hidden = 0;
     albums.forEach(function (a, i) {
       var on = a.show !== false;
-      if (which === "on" && !on || which === "off" && on) return;
+      if (!on) hidden++;
       if (!words.every(function (w) { return a.title.toLowerCase().indexOf(w) > -1; })) return;
-      n++;
+      if (on) n++; else h++;
       var li = document.createElement("li"); if (!on) li.className = "off";
-      var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on; cb.title = on ? "Shown" : "Hidden";
-      cb.onchange = function () { a.show = cb.checked; li.className = cb.checked ? "" : "off"; changed(); };
+      var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on; cb.title = on ? "Shown (untick to hide)" : "Hidden (tick to show)";
+      cb.onchange = function () { a.show = cb.checked; changed(); render(); };
       var t = document.createElement("span"); t.className = "t"; t.textContent = a.title;
       if (a.note) { var note = document.createElement("span"); note.className = "note"; note.textContent = a.note; t.append(note); }
       var c = document.createElement("span"); c.className = "n"; c.textContent = a.items ? a.items.toLocaleString() : "";
       var link = document.createElement("a"); link.href = a.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "open";
       var x = document.createElement("button"); x.className = "x"; x.type = "button"; x.textContent = "remove"; x.title = "Remove from the list";
       x.onclick = function () { if (confirm("Remove “" + a.title + "” from the list? (Untick it instead to just hide it.)")) { albums.splice(i, 1); changed(); render(); } };
-      li.append(cb, t, c, link, x); list.append(li);
+      li.append(cb, t, c, link, x); (on ? list : hlist).append(li);
     });
-    $("count").textContent = n + " of " + albums.length;
+    $("hcount").textContent = words.length ? h + " of " + hidden : hidden;
+    $("hiddenbox").hidden = hidden === 0;
+    if (words.length && h && !n) $("hiddenbox").open = true;
+    $("count").textContent = words.length ? n + " shown match" : n + " shown";
   }
-  $("q").addEventListener("input", render); $("which").addEventListener("change", render);
+  $("q").addEventListener("input", render);
 
   $("add").addEventListener("submit", async function (e) {
     e.preventDefault();
