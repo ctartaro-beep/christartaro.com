@@ -87,6 +87,7 @@
       <p class="hint">Saving writes the locked list to the site. It needs a GitHub access token, stored only in this browser. If you already set one up for the Musical Memoir add form, it works here too.</p>
       <ol>
         <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → New fine-grained token</a>.</li>
+        <li>Expiration: pick a custom date up to a year out, so it doesn’t stop working in a few days.</li>
         <li>Repository access: <b>Only select repositories</b> → <b>ctartaro-beep/christartaro.com</b>.</li>
         <li>Permissions → Repository → <b>Contents: Read and write</b>. Nothing else.</li>
         <li>Generate it, then paste it here.</li>
@@ -187,7 +188,10 @@
       password = l.pw; $("newpw").value = ""; $("newpw2").value = ""; dirty = false;
       try { if (localStorage.getItem("albums-pw")) localStorage.setItem("albums-pw", password); } catch (e) {}
       msg("Saved. The page shows the change within a minute or two.", "ok");
-    } catch (err) { msg("Couldn’t save: " + err.message + ".", "err"); }
+    } catch (err) {
+      if (/rejected|can’t write/.test(err.message)) { $("settings").open = true; msg("Couldn’t save: " + err.message + ". Make a new token with the steps below and save it, then press Save again. Your changes are still here.", "err"); }
+      else msg("Couldn’t save: " + err.message + ".", "err");
+    }
     $("save").disabled = false;
   };
   $("download").onclick = async function () {
