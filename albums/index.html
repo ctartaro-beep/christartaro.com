@@ -29,6 +29,11 @@
   .count, .lockbtn { font: 400 .75rem/1 var(--mono); letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
   .lockbtn { background: none; border: 0; cursor: pointer; padding: 0; margin-left: auto; }
   .lockbtn:hover { color: var(--fg); }
+  .cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+  .cats button { font: 400 .72rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: none; border: 1px solid var(--rule); border-radius: 999px; padding: 7px 12px; cursor: pointer; }
+  .cats button:hover { color: var(--fg); }
+  .cats button[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+  .cats button span { opacity: .6; margin-left: 4px; }
   .tools .sort { flex: 0 0 auto; width: auto; padding-right: 32px; }
   .albums { list-style: none; margin: 20px 0 72px; padding: 0; display: grid; gap: 22px 16px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .albums a { display: block; text-decoration: none; }
@@ -75,6 +80,7 @@
       <span class="count" id="count"></span>
       <button class="lockbtn" type="button" id="lock">Lock</button>
     </div>
+    <div class="cats" id="cats" hidden></div>
     <ul class="albums" id="list"></ul>
     <p class="editlink"><a href="edit/">Edit albums</a></p>
   </div>
@@ -85,7 +91,30 @@
   "use strict";
   var KEY = "albums-pw", SORT_KEY = "albums-sort";
   var $ = function (id) { return document.getElementById(id); };
-  var albums = [], covers = {};
+  var albums = [], covers = {}, cat = "";
+  // Categories show in this order; any others follow A to Z, then albums with none.
+  var ORDER = ["Birthdays", "Holidays", "Travel", "Family", "School", "Sports", "Weddings", "Events"], OTHER = "Other";
+  function catsOf(a) { return Array.isArray(a.cats) ? a.cats : []; }
+  function slug(c) { return c.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
+  function inCat(a) { if (!cat) return true; var c = catsOf(a); return cat === slug(OTHER) ? !c.length : c.some(function (x) { return slug(x) === cat; }); }
+  function renderCats() {
+    var counts = {}, none = 0;
+    albums.forEach(function (a) { var c = catsOf(a); if (!c.length) none++; c.forEach(function (x) { counts[x] = (counts[x] || 0) + 1; }); });
+    var names = Object.keys(counts).sort(function (a, b) { var i = ORDER.indexOf(a), j = ORDER.indexOf(b); if (i < 0) i = 99; if (j < 0) j = 99; return i - j || a.localeCompare(b); });
+    $("cats").hidden = !names.length;
+    if (!names.length) { cat = ""; return; }
+    if (cat && cat !== slug(OTHER) && !names.some(function (n) { return slug(n) === cat; })) cat = "";
+    var btn = function (label, value, n) {
+      var b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-pressed", String(cat === value));
+      b.append(label); if (n != null) { var s = document.createElement("span"); s.textContent = n; b.append(s); }
+      b.onclick = function () { cat = value; history.replaceState(null, "", value ? "#" + value : location.pathname + location.search); renderCats(); render(); };
+      return b;
+    };
+    var row = [btn("All", "", albums.length)];
+    names.forEach(function (n) { row.push(btn(n, slug(n), counts[n])); });
+    if (none) row.push(btn(OTHER, slug(OTHER), none));
+    $("cats").replaceChildren.apply($("cats"), row);
+  }
   var box = fetch("albums.enc.json?v=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); });
   var month = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
   var day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -96,7 +125,8 @@
       var data = await AlbumLock.unlock(await box, pw);
       albums = AlbumLock.albumsOf(data).filter(function (a) { return a.show !== false && a.url; });
       try { remember ? localStorage.setItem(KEY, pw) : localStorage.removeItem(KEY); } catch (e) {}
-      $("gate").hidden = true; $("view").hidden = false; render(); $("q").focus();
+      cat = decodeURIComponent(location.hash.slice(1)).toLowerCase();
+      $("gate").hidden = true; $("view").hidden = false; renderCats(); render(); $("q").focus();
       var key = AlbumLock.settingsOf(data).coversKey; if (key) loadCovers(key);
     } catch (e) {
       try { localStorage.removeItem(KEY); } catch (x) {}
@@ -130,7 +160,7 @@
   }
   function render() {
     var words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
-    var shown = sorted(albums.filter(function (a) { return words.every(function (w) { return a.title.toLowerCase().indexOf(w) > -1; }); }));
+    var shown = sorted(albums.filter(function (a) { return inCat(a) && words.every(function (w) { return a.title.toLowerCase().indexOf(w) > -1; }); }));
     $("list").replaceChildren.apply($("list"), shown.map(function (a) {
       var li = document.createElement("li"), link = document.createElement("a");
       link.href = a.url; link.target = "_blank"; link.rel = "noopener noreferrer";

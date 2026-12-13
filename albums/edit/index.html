@@ -34,6 +34,7 @@
   .list .note { display: block; margin-top: 3px; }
   .list a, .x { font: 400 .72rem/1 var(--mono); color: var(--muted); text-decoration: none; background: none; border: 0; cursor: pointer; padding: 4px; }
   .list a:hover, .x:hover { color: var(--tally); }
+  .list .cats-in { flex: 0 1 190px; min-width: 110px; padding: 5px 8px; font: 400 .75rem/1.2 var(--mono); background: var(--surface); color: var(--fg); border: 1px solid var(--rule); border-radius: 5px; }
   .hiddenbox { margin-top: 20px; }
   .hiddenbox summary { cursor: pointer; font: 400 .8rem/1.4 var(--mono); color: var(--muted); }
   .list input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--tally); }
@@ -72,8 +73,14 @@
     <p class="hint">Untick an album to hide it from the page without deleting it. It moves to Hidden albums below the list.</p>
     <div class="row">
       <input class="field-in grow" id="q" type="search" placeholder="Search" autocomplete="off">
+      <select class="field-in" id="catf" aria-label="Category"><option value="">All categories</option></select>
       <span class="n" id="count" style="font:400 .75rem/1 var(--mono);color:var(--muted)"></span>
     </div>
+    <div class="row">
+      <button class="btn" type="button" id="suggest">Suggest categories</button>
+      <span class="hint" style="margin:0">Type categories in each album’s box, separated by commas. Suggest fills in albums that have none, from their names; check them, then save.</span>
+    </div>
+    <datalist id="catlist"></datalist>
     <ul class="list" id="list"></ul>
     <details class="hiddenbox" id="hiddenbox">
       <summary>Hidden albums · <span id="hcount">0</span></summary>
@@ -152,7 +159,7 @@
     try {
       var box = await (await fetch("../albums.enc.json?v=" + Date.now(), { cache: "no-store" })).json();
       data = await AlbumLock.unlock(box, $("pw").value); albums = AlbumLock.albumsOf(data);
-      password = $("pw").value; $("gate").hidden = true; $("editor").hidden = false; render(); loadCoverState();
+      password = $("pw").value; $("gate").hidden = true; $("editor").hidden = false; fillCatLists(); render(); loadCoverState();
     } catch (err) { $("gate-msg").textContent = "That password didn’t work."; }
     $("open").disabled = false;
   });
@@ -164,6 +171,49 @@
     var d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id)));
     return Array.from(d).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("").slice(0, 8);
   }
+  // Categories: a.cats is a list of names. Suggestions come from words in album names.
+  var DEFAULT_CATS = ["Birthdays", "Holidays", "Travel", "Family", "School", "Sports", "Weddings"];
+  var RULES = [
+    ["Birthdays", /birthday|\bb-?day\b|bday|\bturns \d|\d+(st|nd|rd|th) b/i],
+    ["Holidays", /christmas|xmas|x-mas|thanksgiving|halloween|easter|hanukkah|chanukah|passover|seder|new year|\bnye\b|4th of july|fourth of july|july 4|valentine|mother.?s day|father.?s day|memorial day|labor day|st\.? patrick|diwali|ramadan|\beid\b|holiday/i],
+    ["Travel", /\btrip\b|vacation|travel|road trip|cruise|getaway|\babroad\b|beach|camping|\bhike\b|hiking|national park|disney/i],
+    ["School", /school|graduation|\bgrad\b|kindergarten|preschool|recital|\bclass\b|teacher|semester|first day/i],
+    ["Sports", /soccer|baseball|basketball|hockey|football|softball|lacrosse|swim meet|\bswim\b|karate|taekwondo|gymnastics|little league|tournament|\bgame\b|\bmatch\b|\brace\b|marathon/i],
+    ["Weddings", /wedding|engagement|anniversary|bridal|rehearsal dinner/i]
+  ];
+  function catsOf(a) { return Array.isArray(a.cats) ? a.cats : []; }
+  function parseCats(v) {
+    var out = [];
+    v.split(",").forEach(function (s) {
+      s = s.trim().replace(/\s+/g, " "); if (!s) return;
+      var known = allCats().filter(function (c) { return c.toLowerCase() === s.toLowerCase(); })[0];
+      s = known || s.charAt(0).toUpperCase() + s.slice(1);
+      if (out.indexOf(s) < 0) out.push(s);
+    });
+    return out;
+  }
+  function allCats() {
+    var set = DEFAULT_CATS.slice();
+    albums.forEach(function (a) { catsOf(a).forEach(function (c) { if (set.indexOf(c) < 0) set.push(c); }); });
+    return set;
+  }
+  function fillCatLists() {
+    var cats = allCats(), cur = $("catf").value;
+    $("catlist").replaceChildren.apply($("catlist"), cats.map(function (c) { var o = document.createElement("option"); o.value = c; return o; }));
+    var opts = [["", "All categories"]].concat(cats.map(function (c) { return [c, c]; }), [["-", "No category"]]);
+    $("catf").replaceChildren.apply($("catf"), opts.map(function (p) { var o = document.createElement("option"); o.value = p[0]; o.textContent = p[1]; return o; }));
+    $("catf").value = cur;
+  }
+  $("suggest").onclick = function () {
+    var n = 0;
+    albums.forEach(function (a) {
+      if (catsOf(a).length) return;
+      var hit = RULES.filter(function (r) { return r[1].test(a.title); }).map(function (r) { return r[0]; });
+      if (hit.length) { a.cats = hit; n++; }
+    });
+    if (n) { changed(); fillCatLists(); render(); msg("Suggested categories for " + n + (n === 1 ? " album" : " albums") + ". Check them, then press Save to site.", "ok"); }
+    else msg("No new suggestions. Albums with no category don’t have names that point to one.");
+  };
   function changed() { dirty = true; msg("Unsaved changes."); }
   function render() {
     var words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -173,24 +223,27 @@
       var on = a.show !== false;
       if (!on) hidden++;
       if (!words.every(function (w) { return a.title.toLowerCase().indexOf(w) > -1; })) return;
+      var cf = $("catf").value; if (cf && (cf === "-" ? catsOf(a).length : catsOf(a).indexOf(cf) < 0)) return;
       if (on) n++; else h++;
       var li = document.createElement("li"); if (!on) li.className = "off";
       var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on; cb.title = on ? "Shown (untick to hide)" : "Hidden (tick to show)";
       cb.onchange = function () { a.show = cb.checked; changed(); render(); };
       var t = document.createElement("span"); t.className = "t"; t.textContent = a.title;
       if (a.note) { var note = document.createElement("span"); note.className = "note"; note.textContent = a.note; t.append(note); }
+      var ci = document.createElement("input"); ci.className = "cats-in"; ci.placeholder = "Categories"; ci.setAttribute("list", "catlist"); ci.value = catsOf(a).join(", ");
+      ci.onchange = function () { var v = parseCats(ci.value); if (v.length) a.cats = v; else delete a.cats; ci.value = v.join(", "); changed(); fillCatLists(); };
       var c = document.createElement("span"); c.className = "n"; c.textContent = a.items ? a.items.toLocaleString() : "";
       var link = document.createElement("a"); link.href = a.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "open";
       var x = document.createElement("button"); x.className = "x"; x.type = "button"; x.textContent = "remove"; x.title = "Remove from the list";
       x.onclick = function () { if (confirm("Remove “" + a.title + "” from the list? (Untick it instead to just hide it.)")) { albums.splice(i, 1); changed(); render(); } };
-      li.append(cb, t, c, link, x); (on ? list : hlist).append(li);
+      li.append(cb, t, ci, c, link, x); (on ? list : hlist).append(li);
     });
     $("hcount").textContent = words.length ? h + " of " + hidden : hidden;
     $("hiddenbox").hidden = hidden === 0;
     if (words.length && h && !n) $("hiddenbox").open = true;
     $("count").textContent = words.length ? n + " shown match" : n + " shown";
   }
-  $("q").addEventListener("input", render);
+  $("q").addEventListener("input", render); $("catf").addEventListener("change", render);
 
   $("add").addEventListener("submit", async function (e) {
     e.preventDefault();
