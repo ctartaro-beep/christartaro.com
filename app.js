@@ -114,6 +114,7 @@
     const out = [];
     for (const p of pages) {
       if (p.featured) out.push(p.featured);
+      for (const v of p.carousel || []) out.push(v);
       for (const s of p.sections || []) {
         for (const v of s.items || []) out.push(v);
         for (const ser of s.series || []) for (const v of ser.items) out.push(v);
@@ -216,18 +217,96 @@
     return li;
   }
 
+  // Featured carousel: slides cross-fade with a slight drift; arrows, dots, swipe and the arrow keys move it,
+  // and it advances on its own every few seconds until someone hovers, focuses or touches it.
+  function featureCarousel(feat, box, slides) {
+    let at = 0, timer = 0, paused = false;
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const dots = slides.map((_, i) => {
+      const d = el("button", { class: "fc-dot", type: "button", "aria-label": `Featured video ${i + 1} of ${slides.length}` });
+      d.addEventListener("click", () => { go(i); hold(); });
+      return d;
+    });
+    const arrow = (dir, label) => {
+      const a = el("button", { class: "fc-arrow fc-" + (dir < 0 ? "prev" : "next"), type: "button", "aria-label": label },
+        el("span", { "aria-hidden": "true", text: dir < 0 ? "‹" : "›" }));
+      a.addEventListener("click", () => { go(at + dir); hold(); });
+      return a;
+    };
+    const bar = el("div", { class: "fc-bar" }, arrow(-1, "Previous featured video"), el("div", { class: "fc-dots" }, ...dots), arrow(1, "Next featured video"));
+    feat.classList.add("has-carousel");
+    feat.setAttribute("aria-roledescription", "carousel");
+    // The controls sit in a layer the size of the picture, over whichever slide is showing.
+    box.append(bar);
+    function go(i, dir) {
+      const n = slides.length, next = ((i % n) + n) % n;
+      if (next === at && slides[at].classList.contains("on")) return;
+      const from = slides[at], to = slides[next];
+      const d = dir || (next > at || (at === n - 1 && next === 0) ? 1 : -1);
+      from.classList.remove("on"); from.setAttribute("aria-hidden", "true"); from.tabIndex = -1;
+      to.classList.add("on"); to.removeAttribute("aria-hidden"); to.tabIndex = 0;
+      if (!calm && to.animate && from !== to) {
+        to.animate([{ opacity: 0, transform: `translateX(${d * 28}px) scale(.985)` }, { opacity: 1, transform: "none" }],
+          { duration: 700, easing: "cubic-bezier(.22, 1, .36, 1)" });
+        from.animate([{ opacity: 1, transform: "none", visibility: "visible" }, { opacity: 0, transform: `translateX(${-d * 28}px) scale(.985)`, visibility: "visible" }],
+          { duration: 600, easing: "cubic-bezier(.4, 0, .2, 1)" });
+      }
+      at = next;
+      dots.forEach((x, k) => x.setAttribute("aria-current", k === at ? "true" : "false"));
+      restartBar();
+    }
+    // Progress shows on the active dot; the next slide comes when it fills.
+    const DWELL = 7000;
+    function restartBar() {
+      clearTimeout(timer);
+      dots.forEach((x) => x.classList.remove("run"));
+      if (paused || calm) return;
+      void dots[at].offsetWidth; dots[at].classList.add("run");
+      dots[at].style.setProperty("--dwell", DWELL + "ms");
+      timer = setTimeout(() => go(at + 1, 1), DWELL);
+    }
+    let holdT = 0;
+    const hold = () => { paused = true; clearTimeout(timer); clearTimeout(holdT); dots.forEach((x) => x.classList.remove("run")); holdT = setTimeout(() => { paused = false; if (!feat.matches(":hover, :focus-within")) restartBar(); }, 12000); };
+    feat.addEventListener("mouseenter", () => { paused = true; clearTimeout(timer); dots.forEach((x) => x.classList.remove("run")); });
+    feat.addEventListener("mouseleave", () => { paused = false; clearTimeout(holdT); restartBar(); });
+    feat.addEventListener("focusin", () => { paused = true; clearTimeout(timer); dots.forEach((x) => x.classList.remove("run")); });
+    feat.addEventListener("focusout", (e) => { if (!feat.contains(e.relatedTarget)) { paused = false; restartBar(); } });
+    feat.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") { go(at - 1, -1); e.preventDefault(); } else if (e.key === "ArrowRight") { go(at + 1, 1); e.preventDefault(); } });
+    let x0 = null, y0 = 0;
+    box.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    box.addEventListener("touchend", (e) => {
+      if (x0 === null) return;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { go(at + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1); hold(); }
+    }, { passive: true });
+    const onVis = () => { if (document.hidden) { clearTimeout(timer); } else if (!paused) restartBar(); };
+    document.addEventListener("visibilitychange", onVis);
+    slides.forEach((sl, i) => { if (i) { sl.setAttribute("aria-hidden", "true"); sl.tabIndex = -1; } });
+    slides[0].classList.add("on");
+    dots.forEach((x, k) => x.setAttribute("aria-current", k === 0 ? "true" : "false"));
+    restartBar();
+    return () => { clearTimeout(timer); clearTimeout(holdT); document.removeEventListener("visibilitychange", onVis); };
+  }
+
   function renderWall(page, main) {
     if (wallCleanup) wallCleanup();
     const f = page.featured;
     const grid = el("ul", { class: "wall" });
 
+    // Featured: one video, or a carousel when the page lists more under "carousel" (the "featured" one first).
     const feat = el("li", { class: "w-feature" });
-    const fb = el("button", { class: "card", type: "button", "aria-label": "Play " + f.title },
-      el("div", { class: "thumb vig" }, el("img", { src: f.thumb, alt: "", decoding: "async" }), el("span", { class: "big-play", "aria-hidden": "true" })),
-      el("span", { class: "kicker", text: f.kicker || "Featured" }),
-      el("span", { class: "title", text: f.title }));
-    fb.addEventListener("click", () => openViewer(f));
-    feat.append(fb);
+    const slidesData = [f, ...(page.carousel || [])];
+    const slides = slidesData.map((v, i) => {
+      const b = el("button", { class: "card", type: "button", "aria-label": "Play " + v.title },
+        el("div", { class: "thumb vig" }, el("img", { src: v.thumb, alt: "", decoding: "async", loading: i ? "lazy" : "eager" }), el("span", { class: "big-play", "aria-hidden": "true" })),
+        el("span", { class: "kicker", text: v.kicker || "Featured" }),
+        el("span", { class: "title", text: v.title }));
+      b.addEventListener("click", () => openViewer(v));
+      return b;
+    });
+    const fbox = el("div", { class: "f-slides" }, ...slides);
+    feat.append(fbox);
+    const carouselDone = slides.length > 1 ? featureCarousel(feat, fbox, slides) : () => {};
 
     const nav = el("li", { class: "w-jump" });
     const jl = el("nav", { "aria-label": "More to watch" },
@@ -263,7 +342,7 @@
       const row = parseFloat(cs.gridAutoRows) || 8, gap = parseFloat(cs.rowGap) || 0;
       const span = (h) => Math.max(1, Math.ceil((h + gap) / (row + gap)));
       const wide = grid.classList.toggle("is-wide", parseInt(cs.getPropertyValue("--cols")) >= 8);
-      const fCard = feat.firstElementChild, fThumb = fCard.querySelector(".thumb");
+      const fCard = fbox, fThumb = fbox.querySelector(".thumb");
       const fSpan = span(fCard.offsetHeight + (wide ? 48 : 28));
       feat.style.gridRowEnd = "span " + fSpan;
       // Wide: the links column runs the full height of the featured video (contents centered on its picture), so the wall starts below both.
@@ -281,7 +360,7 @@
     const motionDone = wallMotion(grid, items, fit, reshuffleBtn);
 
     const bg = backdrop();
-    wallCleanup = () => { ro.disconnect(); motionDone(); bg(); wallCleanup = null; };
+    wallCleanup = () => { ro.disconnect(); motionDone(); carouselDone(); bg(); wallCleanup = null; };
   }
 
   // A plain section laid out as a sketch wall: three sizes, new random order every visit,
@@ -665,7 +744,8 @@
       for (const list of [s.items, ...(s.series || []).map((x) => x.items)])
         if (list && list.length > 1) for (const v of list) if (!queues.has(vkey(v))) queues.set(vkey(v), list);
     const first = p.sections && p.sections[0] && p.sections[0].items;
-    if (p.featured && first && !queues.has(vkey(p.featured))) queues.set(vkey(p.featured), [p.featured, ...first]);
+    const lead = [p.featured, ...(p.carousel || [])].filter(Boolean);
+    if (lead.length && first) for (const v of lead) if (!queues.has(vkey(v))) queues.set(vkey(v), [...lead, ...first]);
   }
   function nextAfter(v, opts) {
     if (opts.shuffle) {
@@ -786,6 +866,7 @@
     };
     for (const p of pages) {
       if (p.featured) add(p.featured, p.label);
+      for (const v of p.carousel || []) add(v, p.label + " · Featured");
       for (const s of p.sections || []) {
         const where = s.title && s.title !== p.label ? `${p.label} · ${s.title}` : p.label;
         for (const v of s.items || []) add(v, where);

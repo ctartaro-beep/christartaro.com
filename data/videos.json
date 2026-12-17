@@ -784,6 +784,19 @@
           "https://i.ytimg.com/vi/DL1sIAJs_kA/maxres3.jpg"
         ]
       },
+      "carousel": [
+        {
+          "title": "Robert Downey Jr. and the Avengers Read 'Twas the Night Before Doomsday",
+          "youtube": "0SrIcMPo5Cc",
+          "thumb": "img/yt-0SrIcMPo5Cc.webp",
+          "kicker": "Director",
+          "frames": [
+            "https://i.ytimg.com/vi/0SrIcMPo5Cc/maxres1.jpg",
+            "https://i.ytimg.com/vi/0SrIcMPo5Cc/maxres2.jpg",
+            "https://i.ytimg.com/vi/0SrIcMPo5Cc/maxres3.jpg"
+          ]
+        }
+      ],
       "jump": [
         {
           "label": "Who Billionaire? Me Billionaire.",

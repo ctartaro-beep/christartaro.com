@@ -826,3 +826,60 @@ a.search-md { text-decoration: none; }
   .w-pending { opacity: 1; }
   .reshuffle.spin .rs-icon, .reshuffle:hover .rs-icon { animation: none; transform: none; }
 }
+
+/* Featured carousel: slides stack in one cell (the tallest sets the height); controls sit over the picture */
+.f-slides { position: relative; display: grid; }
+.f-slides > .card { grid-area: 1 / 1; }
+.has-carousel .f-slides > .card:not(.on) { visibility: hidden; opacity: 0; }
+.fc-bar {
+  position: absolute; left: 0; right: 0; top: 0;
+  aspect-ratio: 16 / 9;
+  z-index: 3;
+  pointer-events: none;
+}
+.fc-bar > * , .fc-dots > * { pointer-events: auto; }
+.fc-arrow {
+  position: absolute; top: 50%;
+  width: clamp(38px, 4vw, 52px); aspect-ratio: 1;
+  margin-top: calc(clamp(38px, 4vw, 52px) / -2);
+  display: grid; place-items: center;
+  border: 1px solid rgba(255, 255, 255, .35);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .45);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  color: #fff;
+  font: 300 clamp(1.6rem, 2.6vw, 2.2rem)/1 var(--body, sans-serif);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .25s ease, background-color .2s ease, transform .25s ease;
+}
+.fc-arrow span { transform: translateY(-.08em); }
+.fc-prev { left: clamp(10px, 1.6vw, 20px); }
+.fc-next { right: clamp(10px, 1.6vw, 20px); }
+.has-carousel:hover .fc-arrow, .fc-arrow:focus-visible { opacity: 1; }
+.fc-arrow:hover { background: var(--tally); border-color: var(--tally); }
+.fc-prev:hover { transform: translateX(-2px); }
+.fc-next:hover { transform: translateX(2px); }
+@media (hover: none) { .fc-arrow { opacity: .85; } }
+.fc-dots {
+  position: absolute;
+  left: clamp(12px, 2vw, 24px); bottom: clamp(14px, 2.2vw, 28px);
+  display: flex; gap: 8px;
+}
+.fc-dot {
+  position: relative; overflow: hidden;
+  width: 28px; height: 4px; padding: 0;
+  border: 0; border-radius: 2px;
+  background: rgba(255, 255, 255, .35);
+  cursor: pointer;
+}
+.fc-dot::before { content: ""; position: absolute; inset: -10px -2px; } /* bigger tap target */
+.fc-dot::after {
+  content: ""; position: absolute; inset: 0;
+  background: #fff;
+  transform: scaleX(0); transform-origin: left;
+}
+.fc-dot[aria-current="true"]::after { transform: scaleX(1); }
+.fc-dot.run::after { transform: scaleX(0); animation: fc-fill var(--dwell, 7s) linear forwards; }
+@keyframes fc-fill { to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .fc-dot.run::after { animation: none; transform: scaleX(1); } }
