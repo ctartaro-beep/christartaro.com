@@ -217,6 +217,35 @@
     return li;
   }
 
+  // A featured video can carry a "loop": a Vimeo id of a short silent clip that plays on repeat over its picture
+  // (Vimeo's background player: muted, no controls). The picture shows until the clip is running, clicks still
+  // open the full video, and in a carousel the clip only plays while its slide is showing.
+  function addLoop(card, id, startNow) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const thumb = card.querySelector(".thumb");
+    const frame = el("iframe", { class: "loop-clip", title: "", tabindex: "-1", "aria-hidden": "true",
+      allow: "autoplay; fullscreen; picture-in-picture", loading: "eager" });
+    const send = (method) => { try { frame.contentWindow.postMessage(JSON.stringify({ method }), "https://player.vimeo.com"); } catch (e) {} };
+    let wanted = startNow, ready = false;
+    const onMsg = (e) => {
+      if (e.source !== frame.contentWindow) return;
+      let d = e.data; try { if (typeof d === "string") d = JSON.parse(d); } catch (x) { return; }
+      if (!d) return;
+      if (d.event === "ready") {
+        ready = true;
+        frame.contentWindow.postMessage(JSON.stringify({ method: "addEventListener", value: "play" }), "https://player.vimeo.com");
+        frame.contentWindow.postMessage(JSON.stringify({ method: "addEventListener", value: "timeupdate" }), "https://player.vimeo.com");
+        send(wanted ? "play" : "pause");
+      }
+      if (d.event === "play" || d.event === "timeupdate") thumb.classList.add("looping");
+    };
+    window.addEventListener("message", onMsg);
+    frame.src = `https://player.vimeo.com/video/${id}?background=1&autoplay=${startNow ? 1 : 0}&loop=1&muted=1&autopause=0&dnt=1&api=1`;
+    thumb.insertBefore(frame, thumb.querySelector(".big-play"));
+    card._loop = (on) => { wanted = on; if (ready) send(on ? "play" : "pause"); };
+    document.addEventListener("visibilitychange", () => { if (ready) send(document.hidden || !wanted ? "pause" : "play"); });
+  }
+
   // Featured carousel: slides cross-fade with a slight drift; arrows, dots, swipe and the arrow keys move it,
   // and it advances on its own every few seconds until someone hovers, focuses or touches it.
   function featureCarousel(feat, box, slides) {
@@ -252,6 +281,7 @@
           { duration: 600, easing: "cubic-bezier(.4, 0, .2, 1)" });
       }
       at = next;
+      slides.forEach((sl, k) => sl._loop && sl._loop(k === at));
       dots.forEach((x, k) => x.setAttribute("aria-current", k === at ? "true" : "false"));
       restartBar();
     }
@@ -302,6 +332,7 @@
         el("span", { class: "kicker", text: v.kicker || "Featured" }),
         el("span", { class: "title", text: v.title }));
       b.addEventListener("click", () => openViewer(v));
+      if (v.loop) addLoop(b, v.loop, i === 0);
       return b;
     });
     const fbox = el("div", { class: "f-slides" }, ...slides);

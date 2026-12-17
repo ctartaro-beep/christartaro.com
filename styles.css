@@ -883,3 +883,16 @@ a.search-md { text-decoration: none; }
 .fc-dot.run::after { transform: scaleX(0); animation: fc-fill var(--dwell, 7s) linear forwards; }
 @keyframes fc-fill { to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .fc-dot.run::after { animation: none; transform: scaleX(1); } }
+
+/* Looping clip over a featured picture: sized to cover the 16:9 frame, faded in once it's actually playing */
+.thumb .loop-clip {
+  position: absolute; top: 50%; left: 50%;
+  width: 100%; height: 100%;
+  min-width: 100%; min-height: 100%;
+  transform: translate(-50%, -50%);
+  border: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .8s ease;
+}
+.thumb.looping .loop-clip { opacity: 1; }

@@ -33,7 +33,9 @@ Bump the `?v=` number on `styles.css` and `app.js` in `index.html` (any new valu
 
 ## Featured carousel (home page)
 
-The comedy page's `featured` video is the first slide. Add more slides by listing videos under `"carousel"` right after `featured` in `data/videos.json` (same fields: `title`, `youtube` or `vimeo`, `thumb`, `kicker`, `frames`). With only `featured` and no `carousel`, the home page shows a single featured video as before.
+The comedy page's `featured` video is the first slide. Add more slides by listing videos under `"carousel"` right after `featured` in `data/videos.json` (same fields: `title`, `youtube` or `vimeo`, `thumb`, `kicker`, `frames`). A featured or carousel video can also have `"loop": "<vimeo id>"`: a short silent clip that plays on repeat over its picture (Vimeo's background player) while its slide is showing; clicking still opens the full video.
+
+With only `featured` and no `carousel`, the home page shows a single featured video as before.
 
 ## Search
 
