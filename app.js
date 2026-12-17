@@ -54,9 +54,10 @@
   const watchUrl = (v) => v.youtube
     ? `https://www.youtube.com/watch?v=${v.youtube}${v.start ? "&t=" + v.start + "s" : ""}`
     : `https://vimeo.com/${v.vimeo}${v.hash ? "/" + v.hash : ""}`;
-  const embedUrl = (v) => v.youtube
-    ? `https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${v.start ? "&start=" + v.start : ""}`
-    : `https://player.vimeo.com/video/${v.vimeo}?autoplay=1${v.hash ? "&h=" + v.hash : ""}`;
+  // "loopPlay": true on a video makes it repeat in the viewer, sound on, until closed (not when it comes up in Shuffle).
+  const embedUrl = (v, loop) => v.youtube
+    ? `https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${v.start ? "&start=" + v.start : ""}${loop ? "&loop=1&playlist=" + v.youtube : ""}`
+    : `https://player.vimeo.com/video/${v.vimeo}?autoplay=1${v.hash ? "&h=" + v.hash : ""}${loop ? "&loop=1" : ""}`;
   const thumbSrc = (t) => (t && t.includes("squarespace-cdn.com") ? t + "?format=750w" : t);
 
   function poster(title) { return el("div", { class: "poster", text: title }); }
@@ -846,7 +847,8 @@
   function openViewer(v, opts = {}) {
     cancelUpNext();
     if (!dlg.open) lastFocus = document.activeElement;
-    current = { v, opts, next: nextAfter(v, opts), ended: false, timer: null };
+    const looping = !!v.loopPlay && !opts.shuffle;
+    current = { v, opts, next: looping ? null : nextAfter(v, opts), ended: false, timer: null };
     const roles = $("viewer-roles");
     const sr = seriesOf(v);
     roles.hidden = !opts.shuffle && !sr;
@@ -855,7 +857,7 @@
     const frame = $("viewer-frame");
     if (EMBED) {
       const f = el("iframe", {
-        src: embedUrl(v), title: v.title,
+        src: embedUrl(v, looping), title: v.title,
         allow: "autoplay; fullscreen; picture-in-picture; encrypted-media", allowfullscreen: "",
       });
       if (v.youtube) listenYouTube(f);
