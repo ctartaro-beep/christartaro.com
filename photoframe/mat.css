@@ -1,25 +1,13 @@
 /* ==========================================================================
-   photoframe — the clock and caption use the shared style.css as-is.
-   This file adds what the family frame doesn't have: whole, uncropped
-   photos inside a black border, the back-to-site link, and the splash.
+   photoframe — no mat. The photo, clock and caption use the shared
+   style.css as-is (full-screen photo on black). This file only adds the
+   back-to-site link, which the family frame doesn't have.
    ========================================================================== */
 
 @font-face {
   font-family: "Blue Highway D";
   src: url("../fonts/blue-highway-d.woff2") format("woff2");
   font-display: swap;
-}
-
-/* Whole photo, never cropped: shrink it to fit inside a black border
-   (the shared style fills the screen and crops the edges). --border is
-   the thinnest the black gets; the short sides get more when the photo's
-   shape differs from the screen's. */
-:root { --border: 4vmin; }
-.photo {
-  inset: var(--border);
-  width: calc(100% - 2 * var(--border));
-  height: calc(100% - 2 * var(--border));
-  object-fit: contain;
 }
 
 /* Back to the main site — hidden until the mouse moves (body.awake). */
